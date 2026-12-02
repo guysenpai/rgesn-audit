@@ -1,0 +1,14 @@
+// Registry of checks (ADR-002 D7). A TypeScript module of the tool, not data of the mapping.
+import type { Provenance } from "../referential/types.ts";
+
+export type CheckDefinition = {
+  id: string; // "compression-texte@1"
+  provenance: Provenance;
+  reads: readonly string[]; // evidence types read to conclude, e.g. "reseau.requete"
+  readsForRemediation: readonly string[];
+  motifs: readonly string[]; // stable reason codes (ADR-001)
+  canEstablishConforme: boolean; // false: the check can only propose "conforme"
+};
+
+/** Empty until the first check exists. */
+export const CHECKS: readonly CheckDefinition[] = [];

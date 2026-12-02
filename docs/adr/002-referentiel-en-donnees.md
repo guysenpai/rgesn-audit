@@ -73,7 +73,7 @@ Vocabulaire. Deux notions portent le mot « déclaration » et ne doivent pas ê
 | Retirer les pieds de page et les sauts de page | « Page 93 sur 131 » |
 | Retirer les libellés des pictogrammes | « Niveau de difficulté : », « Niveau de priorité : » |
 | Sortir de la fiche l'introduction de famille qui la suit, et la ranger avec sa famille | « 7 Backend » et son paragraphe, à la fin de 6.7 |
-| Recoller les lignes d'un même paragraphe ou d'un même élément de liste, avec une espace ; sans espace après un trait d'union en fin de ligne | « vis- » / « à-vis » donne « vis-à-vis ». Les 78 fiches ont deux traits d'union en fin de ligne, tous deux de vrais traits d'union. |
+| Recoller les lignes d'un même paragraphe ou d'un même élément de liste, avec une espace ; sans espace après un trait d'union collé à un mot en fin de ligne | « vis- » / « à-vis » donne « vis-à-vis ». Trois lignes des fiches finissent par « - » : deux vrais traits d'union (p. 62 et 126), et un tiret séparateur précédé d'une espace (fiche 7.4, p. 106), après lequel l'espace est gardée. |
 | Réduire toute suite de blancs, espaces insécables comprises, à une espace ; normaliser en NFC | — |
 | Garder les puces comme éléments de liste | « • », « - » |
 
@@ -84,7 +84,7 @@ Vocabulaire. Deux notions portent le mot « déclaration » et ne doivent pas ê
 - Un fichier produit et versionné se relit en PR. Il retire aussi poppler des dépendances de l'outil.
 - Comme on ne fait que retirer, une citation trouvée dans le texte extrait se trouve aussi dans le PDF, aux blancs près.
 
-**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 devrait le tolérer, puisqu'elle vérifie une inclusion ; c'est à tester. On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
+**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 est écrite pour le tolérer : elle ne tient compte ni des blancs ni du découpage en blocs. Elle passe avec poppler 24.02.0, celui de la CI (première exécution, le 2026-12-02, PR 1). Son inclusion seule a aussi été essayée avec la version 22.12.0. On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
 
 **Écarté.**
 - Extraire à la volée dans l'outil : dépendance système lourde, et un résultat qui varierait selon l'environnement.
@@ -273,8 +273,12 @@ Cette lecture est un seuil `interprete` : le rapport et la déclaration signalen
 
 **Dans la CI de Constat, à chaque PR :**
 
-7. Le script relit le tableur, sans poppler. La priorité et la difficulté de chaque critère de `rgesn-2024.json` sont celles du tableur. Les règles 2, 5 et 6 sont rejouées sur le fichier produit. Une retouche des priorités changerait les pondérations du score : elle ne doit pas passer.
-8. Le script ré-extrait le PDF avec le poppler de la CI, et chaque bloc de `rgesn-2024.json` doit se retrouver dans le texte normalisé de sa fiche. Cette inclusion détecte toute retouche à la main du texte. Elle devrait aussi tolérer un découpage en lignes différent d'une version de poppler à l'autre, mais ce n'est pas vérifié : seule la version 26.10.0 a été essayée. C'est une hypothèse à tester au plan. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
+7. Le script relit le tableur et les empreintes, sans poppler. La priorité et la difficulté de chaque critère de `rgesn-2024.json` sont celles du tableur. Les règles 1, 2, 3, 5 et 6 sont rejouées sur le fichier produit, qui doit enregistrer les empreintes réelles des sources. `famille` découle de l'identifiant, et `applicable_a_tous` de la cible. Le nombre de blocs de chaque type, d'éléments de liste, de lignes de tableau et de métiers est celui de l'extraction de référence : le découpage en blocs varie d'un poppler à l'autre, on le compte donc sur le fichier au lieu de le ré-extraire. Une retouche des priorités changerait les pondérations du score : elle ne doit pas passer.
+8. Le script ré-extrait le PDF avec le poppler de la CI, et compare chaque fiche et chaque page de famille au fichier produit, de deux façons :
+   - **Inclusion.** Chaque bloc de `rgesn-2024.json` se retrouve dans le texte normalisé de sa fiche. Elle détecte un texte modifié ou ajouté. Elle passe avec les versions 22.12.0 (Debian 12) et 24.02.0 (Ubuntu 24.04, celle de la CI), essayées le 2026-12-02.
+   - **Comparaison dans l'ordre.** Sans les blancs ni les puces, le texte de la fiche est exactement la suite des textes du fichier produit. Elle détecte un texte retiré, déplacé ou répété. Elle passe avec poppler 26.10.0 et avec la version 24.02.0 de la CI (première exécution, le 2026-12-02, PR 1). Elle n'a pas été essayée avec la version 22.12.0.
+
+   Les critères et les familles du fichier sont ceux du PDF, dans le même ordre. `pages` et `note_7` sont ceux du PDF, et la règle 4 est rejouée. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
 9. Chaque citation, de condition, de portée ou de seuil, se trouve mot pour mot dans la section qu'elle désigne.
 10. Chaque critère hors `a_decouper` a au moins une exigence, et chaque exigence au moins une citation de condition.
 11. Chaque critère de la note 7 hors `a_decouper` a au moins une exigence avec `publication` à vrai, sauf 3.5 (Points ouverts).
@@ -293,7 +297,8 @@ Le registre est vide tant qu'aucun check n'existe. La commande de contrôle publ
 **Pourquoi.**
 - Appliquée à la main le 2026-12-01, la règle 4 a fait apparaître les écarts de cibles et de priorités listés dans le contexte.
 - La liste des écarts connus est écrite à la main. Si le script la produisait lui-même, la règle 4 ne vérifierait rien.
-- Les règles 7 et 8 protègent le fichier produit. Les règles 9 à 11 rendent vérifiables la fidélité et la traçabilité du découpage.
+- Les règles 7 et 8 protègent le fichier produit. La CI ne lance jamais l'extraction : les règles 1 à 6 y sont donc rejouées sur le fichier produit. Sans cela, un texte retiré ou une métadonnée retouchée à la main passerait avec un poppler autre que celui de référence, puisque le test de régénération est alors ignoré.
+- Les règles 9 à 11 rendent vérifiables la fidélité et la traçabilité du découpage.
 
 ### D8 — Modifications d'ADR-000 et d'ADR-001
 
@@ -325,6 +330,7 @@ Le registre est vide tant qu'aucun check n'existe. La commande de contrôle publ
 |---|---|---|
 | Valeur de « significativement supérieure » (6.4) | 2, 5 | À fixer avant d'écrire le check 6.4. |
 | Seuil de 5.2 | 2, 5 | La fiche ne chiffre rien. Proposition : le check ne fait que proposer, au-delà d'un gain de ré-encodage à fixer. |
+| Forme de la valeur d'un seuil dans le mapping | 2, 5 | Un seuil y porte son nom, sa nature, et sa citation ou sa justification, mais aucun champ pour sa valeur : le contrôle du mapping refuse tout autre champ. À fixer au premier découpage qui a un seuil `cite` ou `interprete` (4.8, 5.1, 6.4, 6.5 ou 6.7). |
 | IPv6 en CI | 3 | Les runners hébergés de GitHub Actions n'ont pas d'IPv6 (actions/runner-images#668, ouvert depuis 2020). Sans runner adapté, `3.3/ipv6` reste au mieux `a_confirmer`. |
 | 3.5 figure dans la note 7, mais sa fiche ne mentionne pas la déclaration | 2 | Hors V1 (applications natives). À examiner au découpage. |
 | 4.1 hors V1 | 2 | Premier candidat en 1.x : pondération 1,5, applicable à tous, lecture automatique observable. |

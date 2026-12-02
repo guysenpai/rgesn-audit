@@ -1,0 +1,30 @@
+# Runs the CI rules of ADR-002 D7 (rules 7 to 13) on every pull request.
+name: referential
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The job only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      # poppler is needed by rule 8 only: the shipped tool never reads the PDF (ADR-002 D2).
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils unzip
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Runs even when a test failed: its lines name the rule and the text that differ.
+      - run: npm run verify:referential
+        if: ${{ !cancelled() }}

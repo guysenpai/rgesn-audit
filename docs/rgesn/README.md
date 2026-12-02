@@ -8,3 +8,10 @@ Ces fichiers font foi pour Constat. Ils ne sont jamais modifiés. Leur rôle est
 | `rgesn_2024_outil_declaration_ecoconception.xlsx` | Priorité et difficulté de chaque critère | https://www.arcep.fr/fileadmin/user_upload/nos-sujets/environnement/rgesn_2024_outil_declaration_ecoconception.xlsx | 2026-12-01 | `709b8098f51b7f90144cd037bd75c526165cb452be9a42af31d4a48ee3e37d9a` |
 
 Les écarts constatés entre ces publications sont décrits dans le contexte d'ADR-002.
+
+## Fichiers dérivés
+
+Deux autres fichiers de ce dossier ne sont pas des publications officielles :
+
+- `rgesn-2024.json` est produit par `npm run extract:referential`, uniquement avec poppler 26.10.0 (ADR-002 D2). Il ne se modifie pas à la main.
+- `ecarts-connus.json` est écrit à la main. Il liste les écarts connus entre les publications (ADR-002 D7, règle 4).
