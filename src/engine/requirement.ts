@@ -1,19 +1,24 @@
-// The verdict of one requirement on one evidence set (ADR-001 D1, D4 and D6): a pure function of its input.
+// The verdict of one requirement on one evidence set (ADR-001 D1, D4 to D6): a pure function of its input.
 import type { Check } from "../checks/registry.ts";
-import { contentId } from "../evidence/canonical.ts";
+import { contentId, hashOf } from "../evidence/canonical.ts";
 import { covers, REFERENCE_PROFILE } from "../evidence/records.ts";
 import type { Configuration, Evidence, EvidenceSet, Plan, Releve, Scope } from "../evidence/records.ts";
 import { evidenceType } from "../evidence/types.ts";
 import type { Provenance, Requirement } from "../referential/types.ts";
-import type { Cell, CheckOutcome, Contradiction, Finding, Issue, Motif, RequirementResult } from "./types.ts";
+import { answersOf, confirmationOf } from "./declared.ts";
+import type { Confirmation, FindingFields } from "./declared.ts";
+import type { Cell, CheckOutcome, Contradiction, Finding, Issue, Motif, RequirementResult, State, Verdict } from "./types.ts";
 
 export type RequirementInput = { jeu: EvidenceSet; checks: readonly Check[]; configuration: Configuration; date_evaluation: string };
 
 type CellOutcome = { cell: Cell; retained: Finding | undefined; failed: boolean };
+type Decision = Pick<RequirementResult, "etat" | "verdict" | "provenance" | "verdict_propose" | "empreinte_proposition" | "motifs_proposition">;
 
 const PROVENANCE_RANK: Record<Provenance, number> = { declaration: 1, configuration: 2, mesure: 3 };
 const ISSUE_RANK: Record<Issue, number> = { sans_objet: 1, conforme: 2, non_conforme: 3 };
-const OPPOSED: Partial<Record<Issue, Issue>> = { conforme: "non_conforme", non_conforme: "conforme" };
+const OPPOSED: Partial<Record<Issue | Verdict, Issue>> = { conforme: "non_conforme", non_conforme: "conforme" };
+
+const atLeast = (provenance: Provenance, level: Provenance) => PROVENANCE_RANK[provenance] >= PROVENANCE_RANK[level];
 
 const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations }, (_, index) => index + 1);
 
@@ -102,13 +107,17 @@ function callCheck(check: Check, cell: Cell, iteration: number, input: Requireme
   return outcome;
 }
 
+/** Measured or declared, a finding gets here its remediation (its check's name, when non_conforme or proposed) and its id. */
+function seal(fields: FindingFields): Finding {
+  const finding = { ...fields, remediation: fields.issue === "non_conforme" || fields.force === "propose" ? { modele: fields.check.replace(/@\d+$/, "") } : null };
+  return { ...finding, id: contentId(finding) };
+}
+
 function findingOf(requirement: Requirement, check: Check, cell: Cell, iteration: number, outcome: CheckOutcome): Finding {
-  const finding: Omit<Finding, "id"> = {
+  return seal({
     exigence: requirement.id, check: check.id, profil: cell.profil, iteration, perimetre: scopeOf(cell),
     issue: outcome.issue, force: outcome.force, provenance: check.provenance, preuves: [...outcome.preuves].sort(), motifs: [...outcome.motifs].sort(compareMotif),
-    remediation: outcome.issue === "non_conforme" || outcome.force === "propose" ? { modele: check.id.replace(/@\d+$/, "") } : null,
-  };
-  return { ...finding, id: contentId(finding) };
+  });
 }
 
 /** The findings of the checks, in the order of the cells, then of the iterations; and the cells where a collector failed. */
@@ -135,52 +144,120 @@ const coversCell = (finding: Finding, cell: Cell) => covers(finding.perimetre, s
 const stronger = (a: Finding, b: Finding) =>
   (PROVENANCE_RANK[a.provenance] - PROVENANCE_RANK[b.provenance] || ISSUE_RANK[a.issue] - ISSUE_RANK[b.issue]) > 0;
 
+/** The level a requirement can reach (ADR-002 D4): the strongest provenance among its checks, or declaration if it cites none. */
+const levelOf = (checks: readonly Check[]): Provenance =>
+  checks.reduce<Provenance>((level, check) => (atLeast(check.provenance, level) ? check.provenance : level), "declaration");
+
 /**
- * The strongest established finding that covers the cell. A measure clears the cell only if every check of the requirement
- * has an established finding there at every iteration: the findings of one check do not stand for another's missing iteration.
+ * The strongest established finding that covers the cell, among those at or above the level; one below it only serves
+ * contradictions. A measure clears the cell only if every check of the requirement has an established finding there at
+ * every iteration: the findings of one check do not stand for another's missing iteration.
  */
-function retain(cell: Cell, findings: readonly Finding[], plan: Plan, checkIds: readonly string[]): Finding | undefined {
+function retain(cell: Cell, findings: readonly Finding[], plan: Plan, checkIds: readonly string[], level: Provenance): Finding | undefined {
   const established = findings.filter((finding) => finding.force === "etabli" && coversCell(finding, cell));
   const complete = checkIds.every((id) => iterationsOf(plan).every((iteration) => established.some((finding) => finding.check === id && finding.iteration === iteration)));
-  const counted = established.filter((finding) => complete || finding.provenance !== "mesure" || finding.issue === "non_conforme");
+  const counted = established.filter((finding) => atLeast(finding.provenance, level) && (complete || finding.provenance !== "mesure" || finding.issue === "non_conforme"));
   return counted.reduce<Finding | undefined>((best, finding) => (best === undefined || stronger(finding, best) ? finding : best), undefined);
 }
 
-// Within one provenance (ADR-001 D6): the same means of proof giving opposite issues in one cell.
-function instabilities({ cell, retained }: CellOutcome, findings: readonly Finding[]): Contradiction[] {
+// Contradictions (ADR-001 D6)
+
+const placeOf = (cell: Cell): Contradiction["cellule"] => ({ profil: cell.profil, parcours: cell.parcours, etape: cell.etape });
+
+// The cell a finding was made for: its step, or the service cell.
+const placeOfFinding = (finding: Finding): Contradiction["cellule"] => (finding.perimetre.niveau === "etape"
+  ? { profil: finding.profil, parcours: finding.perimetre.parcours, etape: finding.perimetre.etape }
+  : { profil: finding.profil, parcours: null, etape: null });
+
+// Every established finding of the cell whose issue opposes the retained one, those below the level included.
+function cellContradictions({ cell, retained }: CellOutcome, findings: readonly Finding[]): Contradiction[] {
   if (retained === undefined) return [];
   return findings
-    .filter((finding) => finding.force === "etabli" && coversCell(finding, cell) && finding.provenance === retained.provenance && finding.issue === OPPOSED[retained.issue])
-    .map((finding) => ({ nature: "instabilite", cellule: { profil: cell.profil, parcours: cell.parcours, etape: cell.etape }, retenu: retained.id, ecarte: finding.id }));
+    .filter((finding) => finding.force === "etabli" && coversCell(finding, cell) && finding.issue === OPPOSED[retained.issue])
+    .map((finding) => ({ nature: finding.provenance === retained.provenance ? "instabilite" : "inter_provenance", cellule: placeOf(cell), retenu: retained.id, ecarte: finding.id }));
 }
 
 // Deciding
 
-function decide(outcomes: readonly CellOutcome[]): Pick<RequirementResult, "etat" | "verdict" | "provenance"> {
+const settled = (etat: State, verdict: Verdict | null, provenance: Provenance | null): Decision =>
+  ({ etat, verdict, provenance, verdict_propose: null, empreinte_proposition: null, motifs_proposition: [] });
+
+const uniqueMotifs = (motifs: readonly Motif[]) => [...new Map(motifs.map((motif) => [JSON.stringify([motif.code, motif.sujet]), motif])).values()].sort(compareMotif);
+
+/** What a human is asked to confirm: the proposals of every cell, or na when everything retained, critical or not, is sans_objet. */
+function proposedVerdict(outcomes: readonly CellOutcome[], proposals: readonly Finding[]): { verdict: Verdict; motifs: Motif[] } | undefined {
+  if (proposals.length > 0) {
+    return { verdict: proposals.some(({ issue }) => issue === "non_conforme") ? "non_conforme" : "conforme", motifs: uniqueMotifs(proposals.flatMap(({ motifs }) => motifs)) };
+  }
+  const retained = outcomes.flatMap(({ retained }) => retained ?? []);
+  // Nothing retained at all is nothing judged, not nothing to judge.
+  if (retained.length > 0 && retained.every(({ issue }) => issue === "sans_objet")) return { verdict: "na", motifs: [{ code: "tout_sans_objet", sujet: null }] };
+  return undefined;
+}
+
+function decide(requirement: Requirement, outcomes: readonly CellOutcome[], proposals: readonly Finding[]): Decision {
   const against = outcomes.find(({ retained }) => retained?.issue === "non_conforme")?.retained;
-  if (against !== undefined) return { etat: "evalue", verdict: "non_conforme", provenance: against.provenance };
+  if (against !== undefined) return settled("evalue", "non_conforme", against.provenance);
   const critical = outcomes.filter(({ cell }) => cell.critique);
-  if (critical.some(({ failed }) => failed)) return { etat: "erreur", verdict: null, provenance: null };
+  if (critical.some(({ failed }) => failed)) return settled("erreur", null, null);
   const found = critical.flatMap(({ retained }) => retained ?? []);
   if (found.length === critical.length && found.some(({ issue }) => issue === "conforme")) {
     const weakest = found.map(({ provenance }) => provenance).reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
-    return { etat: "evalue", verdict: "conforme", provenance: weakest };
+    return settled("evalue", "conforme", weakest);
   }
-  return { etat: "non_evalue", verdict: null, provenance: null };
+  // Case e, before f: only a human confirmation is missing.
+  const covered = critical.every(({ cell, retained }) => retained !== undefined || proposals.some((proposal) => coversCell(proposal, cell)));
+  const proposed = covered ? proposedVerdict(outcomes, proposals) : undefined;
+  if (proposed === undefined) return settled("non_evalue", null, null);
+  return {
+    etat: "a_confirmer", verdict: null, provenance: null, verdict_propose: proposed.verdict, motifs_proposition: proposed.motifs,
+    empreinte_proposition: hashOf({ exigence: requirement.id, verdict: proposed.verdict, motifs: proposed.motifs }),
+  };
+}
+
+// Confirming (ADR-001 D5)
+
+type Confirmed = { decision: Decision; confirmation: RequirementResult["confirmation"]; finding?: Finding; contradictions: Contradiction[] };
+
+/**
+ * A confirmation acts only on a requirement waiting for one. With the current fingerprint and in date, it settles the verdict
+ * and becomes a finding; a decision opposite to the proposed verdict contradicts the proposal it overrides.
+ */
+function confirm(decision: Decision, proposals: readonly Finding[], confirmation: Confirmation | undefined): Confirmed {
+  if (confirmation === undefined || decision.etat !== "a_confirmer") return { decision, confirmation: null, contradictions: [] };
+  const preuve = confirmation.evidence.id;
+  if (confirmation.proposition !== decision.empreinte_proposition) return { decision, confirmation: { preuve, statut: "proposition_modifiee" }, contradictions: [] };
+  if (confirmation.expired) return { decision, confirmation: { preuve, statut: "echue" }, contradictions: [] };
+  const finding = seal(confirmation.finding);
+  // The discarded finding must be one the confirmation contradicts: the first proposal of the proposed verdict, else the first proposal.
+  const overridden = proposals.find(({ issue }) => issue === decision.verdict_propose) ?? proposals[0];
+  const contradicted = overridden !== undefined && OPPOSED[confirmation.decision] === decision.verdict_propose;
+  return {
+    decision: settled("evalue", confirmation.decision, "declaration"), confirmation: { preuve, statut: "retenue" }, finding,
+    contradictions: contradicted ? [{ nature: "proposition_contredite", cellule: placeOfFinding(overridden), retenu: finding.id, ecarte: overridden.id }] : [],
+  };
 }
 
 export function evaluateRequirement(requirement: Requirement, input: RequirementInput): { resultat: RequirementResult; constats: Finding[] } {
   const cells = cellsOf(requirement, input.jeu.plan);
   const checks = checksOf(requirement, input.checks);
-  const { findings, failedCells } = measure(requirement, checks, cells, input);
-  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks), failed: failedCells.has(cell) }));
+  const level = levelOf(checks);
+  const measured = measure(requirement, checks, cells, input);
+  const findings = [...measured.findings, ...answersOf(requirement, input.jeu, input.date_evaluation).map(seal)];
+  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks, level), failed: measured.failedCells.has(cell) }));
+  // The level holds for proposals too: one below it is recorded but proposes nothing (ADR-001 D4 rule 4, ADR-000 D6 rule 4).
+  const proposals = findings.filter((finding) => finding.force === "propose" && atLeast(finding.provenance, level));
+  const confirmed = confirm(decide(requirement, outcomes, proposals), proposals, confirmationOf(requirement, input.jeu, input.date_evaluation));
+  const constats = confirmed.finding === undefined ? findings : [...findings, confirmed.finding];
   const critical = outcomes.filter(({ cell }) => cell.critique);
   return {
     resultat: {
-      exigence: requirement.id, ...decide(outcomes), verdict_propose: null, empreinte_proposition: null, motifs_proposition: [],
+      exigence: requirement.id, ...confirmed.decision,
       couverture: { cellules_critiques: critical.length, couvertes: critical.filter(({ retained }) => retained !== undefined).length },
-      constats: findings.map(({ id }) => id).sort(), contradictions: outcomes.flatMap((outcome) => instabilities(outcome, findings)), confirmation: null,
+      constats: constats.map(({ id }) => id).sort(),
+      contradictions: [...outcomes.flatMap((outcome) => cellContradictions(outcome, findings)), ...confirmed.contradictions],
+      confirmation: confirmed.confirmation,
     },
-    constats: findings,
+    constats,
   };
 }
