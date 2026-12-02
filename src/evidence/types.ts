@@ -14,16 +14,22 @@ export type EvidenceType = {
 
 const quoted = JSON.stringify;
 
-/** Refuses a type that would let a free string, a url without its tokens or a resource without a name into the evidence. */
+/** Refuses a type that would let a free string, an unanchored pattern, a url without its tokens or a resource without a name into the evidence. */
 export function defineType(spec: EvidenceType): EvidenceType {
   const refuse = (reason: string) => new Error(`${spec.type}: ${reason}`);
   for (const [name, field] of Object.entries(spec.champs)) {
     if (field.classe === "enum" && field.valeurs === undefined && field.motif === undefined) throw refuse(`field ${quoted(name)} is an enum with neither valeurs nor motif`);
     if (field.classe === "texte_libre" && spec.provenance !== "declaration") throw refuse(`field ${quoted(name)} is texte_libre, which only a declaration may carry`);
     if (field.classe === "url" && spec.champs[`${name}_jetons`]?.classe !== "jetons") throw refuse(`field ${quoted(name)} is a url, so ${quoted(`${name}_jetons`)} must be a jetons field`);
+    // The tokens are written with the url, so a url that may be absent or null would come without them.
+    if (field.classe === "url" && (field.nullable || field.optionnel)) throw refuse(`field ${quoted(name)} is a url, which can be neither nullable nor optionnel`);
+    // A pattern that is not anchored lets any string that contains a match through; g and y make test() depend on its previous call.
+    if (field.motif !== undefined && !(field.motif.source.startsWith("^") && field.motif.source.endsWith("$"))) throw refuse(`field ${quoted(name)} has a motif that is not anchored with ^ and $`);
+    if (field.motif?.global || field.motif?.sticky) throw refuse(`field ${quoted(name)} has a motif with the g or y flag`);
   }
+  for (const name of spec.identite) if (!Object.hasOwn(spec.champs, name)) throw refuse(`identite names ${quoted(name)}, which is not a declared field`);
   if (spec.niveau === "ressource" && spec.ressource === undefined) throw refuse("a type of niveau ressource needs a ressource function");
-  return spec;
+  return Object.freeze({ ...spec, champs: Object.freeze({ ...spec.champs }) });
 }
 
 const entier: FieldSpec = { classe: "entier" };
@@ -84,12 +90,15 @@ const declarationConfirmation = defineType({
   },
 });
 
-export const EVIDENCE_TYPES: Readonly<Record<string, EvidenceType>> = Object.fromEntries(
+export const EVIDENCE_TYPES: Readonly<Record<string, EvidenceType>> = Object.freeze(Object.fromEntries(
   [reseauRequete, hoteDns, hoteTls, declarationReponse, declarationConfirmation].map((type) => [type.type, type]),
-);
+));
 
-const HOSTNAME = /^[a-z0-9.-]+$/;
+// An underscore is not valid in a hostname by RFC 952 but is in real names that browsers accept. Non-ASCII hosts arrive in punycode.
+const HOSTNAME = /^[a-z0-9._-]+$/;
 const IPV6_LITERAL = /^\[[0-9a-f:.]+\]$/;
+
+const isHeaders = (value: unknown): value is Record<string, string> => isPlainObject(value) && Object.values(value).every((header) => typeof header === "string");
 
 // Each class returns the value to store, or undefined when the value is outside the class (no stored value is undefined).
 const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, field: FieldSpec) => unknown> = {
@@ -98,11 +107,7 @@ const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, fie
     const lowered = typeof value === "string" ? value.toLowerCase() : "";
     return HOSTNAME.test(lowered) || IPV6_LITERAL.test(lowered) ? lowered : undefined;
   },
-  entetes: (value) => {
-    if (!isPlainObject(value)) return undefined;
-    const strings = Object.entries(value).flatMap(([name, header]) => (typeof header === "string" ? [[name, header] as const] : []));
-    return strings.length === Object.keys(value).length ? maskHeaders(Object.fromEntries(strings)) : undefined;
-  },
+  entetes: (value) => (isHeaders(value) ? maskHeaders(value) : undefined),
   texte_libre: (value) => (typeof value === "string" ? value : undefined),
   entier: (value) => (Number.isSafeInteger(value) ? value : undefined),
   booleen: (value) => (typeof value === "boolean" ? value : undefined),

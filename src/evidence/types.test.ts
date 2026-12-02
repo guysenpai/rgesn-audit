@@ -42,6 +42,7 @@ test("scopes nest", () => {
 
 // Beyond the brief.
 const service = { niveau: "service" } as const;
+const blank = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
 const dns = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 };
 const reponse = { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" };
 const confirmation = { ...reponse, decision: "na", proposition: `sha256:${"a".repeat(64)}` };
@@ -88,7 +89,8 @@ test("a url that is not http(s) is refused by prepare itself, naming nothing of 
 test("a host is lower-cased and must look like a host or a bracketed IPv6 literal", () => {
   assert.equal(dnsRecord({ hote: "App.Test" }).charge.hote, "app.test");
   assert.equal(dnsRecord({ hote: "[::1]" }).charge.hote, "[::1]");
-  for (const hote of ["app.test/x", "a b", "app.test:443", "[::1", 5]) assert.throws(() => dnsRecord({ hote }), { message: 'hote.dns: field "hote" is outside its class (hote)' });
+  assert.equal(dnsRecord({ hote: "dev_api.example.com" }).charge.hote, "dev_api.example.com");
+  for (const hote of ["app.test/x", "a b", "app.test:443", "[::1", "café.fr", 5]) assert.throws(() => dnsRecord({ hote }), { message: 'hote.dns: field "hote" is outside its class (hote)' });
 });
 test("headers must be a plain object of strings and go through the whitelist", () => {
   for (const entetes of [["no-store"], "no-store", new Map(), { "cache-control": 5 }]) assert.throws(() => request({ entetes }), { message: 'reseau.requete: field "entetes" is outside its class (entetes)' });
@@ -134,7 +136,6 @@ test("the five types are as the table of the slice says", () => {
   assert.deepEqual(row("hote.tls"), ["mesure", "hote@1", "service", ["hote", "port"], "exportable"]);
   assert.deepEqual(row("declaration.reponse"), ["declaration", "declaration@1", "service", ["exigence"], "exportable"]);
   assert.deepEqual(row("declaration.confirmation"), ["declaration", "declaration@1", "service", ["exigence"], "exportable"]);
-  for (const type of Object.values(EVIDENCE_TYPES)) for (const name of type.identite) assert.ok(name in type.champs, `${type.type}: identity names ${name}`);
 });
 test("defineType refuses what prepare could not honour", () => {
   const base = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
@@ -143,7 +144,39 @@ test("defineType refuses what prepare could not honour", () => {
   assert.throws(() => defineType({ ...base, champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "entier" } } }), /adresse_jetons/);
   const accepted = { ...base, provenance: "declaration", niveau: "ressource", ressource: () => "r",
     champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "jetons" }, note: { classe: "texte_libre" }, kind: { classe: "enum", valeurs: ["a"] } } } as const;
-  assert.equal(defineType(accepted), accepted);
+  const defined = defineType(accepted);
+  assert.deepEqual(defined, accepted);
+  assert.ok(Object.isFrozen(defined) && Object.isFrozen(defined.champs) && !Object.isFrozen(accepted));
+});
+test("defineType refuses a motif that is not anchored or that remembers its last match", () => {
+  const withMotif = (motif: RegExp) => defineType({ ...blank, champs: { code: { classe: "enum", motif } } });
+  for (const motif of [/foo/, /^foo/, /foo$/]) assert.throws(() => withMotif(motif), { message: 't.x: field "code" has a motif that is not anchored with ^ and $' });
+  for (const motif of [/^foo$/g, /^foo$/y]) assert.throws(() => withMotif(motif), { message: 't.x: field "code" has a motif with the g or y flag' });
+  assert.doesNotThrow(() => withMotif(/^foo$/i));
+});
+test("defineType refuses an identity that names an undeclared field", () => {
+  const champs = { hote: { classe: "hote" } } as const;
+  assert.throws(() => defineType({ ...blank, identite: ["ghost"], champs }), { message: 't.x: identite names "ghost", which is not a declared field' });
+  assert.doesNotThrow(() => defineType({ ...blank, identite: ["hote"], champs }));
+});
+test("defineType refuses a url that is nullable or optional, since it would come without its tokens", () => {
+  for (const flag of [{ nullable: true }, { optionnel: true }]) {
+    assert.throws(() => defineType({ ...blank, champs: { adresse: { classe: "url", ...flag }, adresse_jetons: { classe: "jetons" } } }),
+      { message: 't.x: field "adresse" is a url, which can be neither nullable nor optionnel' });
+  }
+});
+test("the registry and the five types in it are frozen", () => {
+  assert.ok(Object.isFrozen(EVIDENCE_TYPES));
+  for (const type of Object.values(EVIDENCE_TYPES)) assert.ok(Object.isFrozen(type) && Object.isFrozen(type.champs), type.type);
+});
+test("every value of type_ressource and origine is accepted, and no other", () => {
+  const typesRessource = ["Document", "Stylesheet", "Image", "Media", "Font", "Script", "TextTrack", "XHR", "Fetch", "Prefetch", "EventSource",
+    "WebSocket", "Manifest", "SignedExchange", "Ping", "CSPViolationReport", "Preflight", "FedCM", "Other"];
+  assert.equal(typesRessource.length, 19);
+  for (const type_ressource of typesRessource) assert.equal(request({ type_ressource }).charge.type_ressource, type_ressource);
+  for (const origine of ["reseau", "revalidation", "cache"]) assert.equal(request({ origine }).charge.origine, origine);
+  assert.throws(() => request({ type_ressource: "document" }), /type_ressource/);
+  assert.throws(() => request({ origine: "disque" }), /origine/);
 });
 test("a scope covers itself, and never one of another parcours or etape", () => {
   const resource = { ...step, niveau: "ressource", ressource: "GET x" } as const;
