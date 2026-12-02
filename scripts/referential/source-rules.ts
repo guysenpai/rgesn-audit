@@ -1,6 +1,8 @@
 // Automatic controls on the sources and on the produced file (ADR-002 D7, rules 1 to 8).
 // Every rule returns its errors; an empty list means the rule passes.
-import { WEIGHTS, type Priority } from "../../src/referential/types.ts";
+import { WEIGHTS, type Criterion, type Priority, type Referential } from "../../src/referential/types.ts";
+import { blockTexts } from "./blocks.ts";
+import { plainText, type Segment } from "./fiches.ts";
 import type { PriorityListEntry } from "./lists.ts";
 import type { SheetCriterion } from "./spreadsheet.ts";
 import { compareIds } from "./text.ts";
@@ -111,4 +113,45 @@ export function checkPriorityCounts(criteria: { priorite: Priority }[]): string[
 export function checkApplicableToAll(criteria: { applicable_a_tous: boolean }[]): string[] {
   const count = criteria.filter((criterion) => criterion.applicable_a_tous).length;
   return count === EXPECTED_APPLICABLE_TO_ALL ? [] : [`${count} criteria applicable to all, expected ${EXPECTED_APPLICABLE_TO_ALL}`];
+}
+
+/** Rule 7: priority and difficulty of the produced file are those of the spreadsheet. */
+export function checkSheetMetadata(criteria: Criterion[], sheet: SheetCriterion[]): string[] {
+  const sheetById = new Map(sheet.map((row) => [row.id, row]));
+  const errors: string[] = [];
+  for (const criterion of criteria) {
+    const row = sheetById.get(criterion.id);
+    if (row === undefined) continue; // a missing id is reported by rule 2
+    for (const field of ["priorite", "difficulte"] as const) {
+      if (criterion[field] !== row[field]) {
+        errors.push(`${criterion.id}: ${field} "${criterion[field]}" differs from the spreadsheet "${row[field]}"`);
+      }
+    }
+  }
+  return errors;
+}
+
+/** Rule 8: every text of the produced file is found in the freshly extracted text of its fiche or family page. */
+export function checkTextInPdf(referential: Referential, segments: Segment[]): string[] {
+  const errors: string[] = [];
+  const check = (where: string, segment: Segment | undefined, texts: string[]) => {
+    if (segment === undefined) {
+      errors.push(`${where}: not found in the PDF`);
+      return;
+    }
+    const plain = plainText(segment);
+    for (const text of texts) {
+      if (!plain.includes(text)) errors.push(`${where}: text not found in the PDF: "${text.slice(0, 80)}"`);
+    }
+  };
+  for (const criterion of referential.criteres) {
+    const segment = segments.find((s) => s.kind === "fiche" && s.id === criterion.id);
+    const sectionTexts = Object.values(criterion.sections).flat().flatMap(blockTexts);
+    check(criterion.id, segment, [criterion.intitule, criterion.cible, ...criterion.metiers, ...sectionTexts]);
+  }
+  for (const family of referential.familles) {
+    const segment = segments.find((s) => s.kind === "famille" && s.numero === family.numero);
+    check(`family ${family.numero}`, segment, [family.intitule, ...family.introduction.flatMap(blockTexts)]);
+  }
+  return errors;
 }

@@ -57,3 +57,17 @@ test("rule 6 expects 18 criteria applicable to all", () => {
   assert.deepEqual(r.checkApplicableToAll(make(18)), []);
   assert.match(r.checkApplicableToAll(make(17)).join(), /18/);
 });
+test("rule 7 compares priority and difficulty with the spreadsheet", () => {
+  const crit = { id: "1.1", priorite: "Modéré", difficulte: "Faible" } as unknown as Criterion;
+  assert.deepEqual(r.checkSheetMetadata([crit], [row("1.1")]), []);
+  assert.match(r.checkSheetMetadata([{ ...crit, priorite: "Prioritaire" }], [row("1.1")]).join(), /1\.1.*priorite/);
+});
+test("rule 8 finds every text in the fresh PDF text and reports a hand edit", () => {
+  const segment: Segment = { kind: "fiche", id: "1.1", pages: [20, 20], lines: ["1.1 Titre ?", "   Cible : Tous", "Métiers concernés : Dev", "OBJECTIF", "Un texte", "sur deux lignes."] };
+  const crit = { id: "1.1", intitule: "Titre ?", cible: "Tous", metiers: ["Dev"],
+    sections: { objectif: [{ type: "paragraphe", texte: "Un texte sur deux lignes." }], mise_en_oeuvre: [], moyen_de_test: [], pour_aller_plus_loin: [] } } as unknown as Criterion;
+  const ref = { criteres: [crit], familles: [] } as unknown as Referential;
+  assert.deepEqual(r.checkTextInPdf(ref, [segment]), []);
+  const edited = { ...crit, sections: { ...crit.sections, objectif: [{ type: "paragraphe", texte: "Un texte corrigé." }] } } as Criterion;
+  assert.match(r.checkTextInPdf({ ...ref, criteres: [edited] }, [segment]).join(), /1\.1: text not found in the PDF: "Un texte corrigé\."/);
+});
