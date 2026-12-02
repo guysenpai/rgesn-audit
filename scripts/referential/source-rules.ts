@@ -4,6 +4,7 @@ import { WEIGHTS, type Criterion, type Priority, type Referential } from "../../
 import { blockTexts } from "./blocks.ts";
 import { familySequence, ficheSequence, plainText, type Segment } from "./fiches.ts";
 import type { PriorityListEntry } from "./lists.ts";
+import { REFERENCE_POPPLER } from "./pdf.ts";
 import type { SheetCriterion } from "./spreadsheet.ts";
 import { compareIds, firstDivergence } from "./text.ts";
 
@@ -17,6 +18,8 @@ const EXPECTED_COUNTS: Record<Priority, number> = { Prioritaire: 30, "RecommandÃ
 const EXPECTED_TOTAL_WEIGHT = 100.25;
 const EXPECTED_CRITERIA = 78;
 const EXPECTED_APPLICABLE_TO_ALL = 18;
+// How the reference extraction cuts the text. To update with the produced file when the extraction changes.
+const EXPECTED_STRUCTURE = { paragraphe: 476, liste: 58, elements: 196, tableau: 4, lignes: 42, metiers: 220 };
 
 /** File name â†’ sha256, from the table of docs/rgesn/README.md. */
 export function readPinnedHashes(readme: string): Map<string, string> {
@@ -152,6 +155,28 @@ export function checkDerivedFields(criteria: Criterion[]): string[] {
       errors.push(`${criterion.id}: applicable_a_tous is ${criterion.applicable_a_tous}, the cible is "${criterion.cible}"`);
     }
   }
+  return errors;
+}
+
+/**
+ * Rule 7: the produced file is cut as the reference extraction cut it. Another poppler cuts blocks
+ * differently, so the cutting is counted on the file and not compared with a fresh extraction.
+ */
+export function checkStructure(referential: Referential): string[] {
+  const count = { paragraphe: 0, liste: 0, elements: 0, tableau: 0, lignes: 0, metiers: 0 };
+  for (const criterion of referential.criteres) count.metiers += criterion.metiers.length;
+  const blocks = [...referential.familles.flatMap((family) => family.introduction), ...referential.criteres.flatMap((criterion) => Object.values(criterion.sections).flat())];
+  for (const block of blocks) {
+    count[block.type]++;
+    if (block.type === "liste") count.elements += block.elements.length;
+    if (block.type === "tableau") count.lignes += block.lignes.length;
+  }
+  const errors: string[] = [];
+  if (JSON.stringify(count) !== JSON.stringify(EXPECTED_STRUCTURE)) {
+    errors.push(`structure: ${JSON.stringify(count)}, expected ${JSON.stringify(EXPECTED_STRUCTURE)}`);
+  }
+  if (referential.rgesn !== "rgesn@2024") errors.push(`rgesn: "${referential.rgesn}", expected "rgesn@2024"`);
+  if (referential.poppler !== REFERENCE_POPPLER) errors.push(`poppler: "${referential.poppler}", expected "${REFERENCE_POPPLER}"`);
   return errors;
 }
 

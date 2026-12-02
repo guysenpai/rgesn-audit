@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Block, Referential } from "../../src/referential/types.ts";
+import { blockTexts } from "./blocks.ts";
 import { PATHS } from "./build.ts";
 import { popplerVersion } from "./pdf.ts";
 import { CHECKS } from "../../src/checks/registry.ts";
@@ -45,6 +46,13 @@ const HAND_EDITS: [name: string, rule: "7" | "8", edit: (ref: Referential, facts
   ["a known gap removed from ecarts-connus.json (5.4)", "8", (_, facts) => { facts.knownGaps.cibles = facts.knownGaps.cibles.filter((gap) => gap.id !== "5.4"); }],
   ["a pinned sha256 changed in the README", "7", (_, facts) => { facts.pinned.set(facts.sources[0]!.fichier, ZERO); }],
   ["a source file changed", "7", (_, facts) => { facts.sources[0]!.sha256 = ZERO; }],
+  // Edits that keep every word in place and only change how the text is cut.
+  ["two paragraphs merged (6.2)", "7", (ref) => { const blocks = crit(ref, "6.2").sections.mise_en_oeuvre; blocks.splice(0, 2, { type: "paragraphe", texte: [blocks[0]!, blocks[1]!].flatMap(blockTexts).join(" ") }); }],
+  ["a list retyped as paragraphs (3.3)", "7", (ref) => { const blocks = crit(ref, "3.3").sections.moyen_de_test; blocks.splice(1, 1, ...blockTexts(blocks[1]!).map((texte): Block => ({ type: "paragraphe", texte }))); }],
+  ["a table retyped as paragraphs (5.1)", "7", (ref) => { const s = crit(ref, "5.1").sections; s.pour_aller_plus_loin = s.pour_aller_plus_loin.flatMap((block): Block[] => block.type === "tableau" ? block.lignes.map((texte) => ({ type: "paragraphe", texte })) : [block]); }],
+  ["two metiers merged (1.1)", "7", (ref) => { const c = crit(ref, "1.1"); c.metiers.splice(0, 2, `${c.metiers[0]}, ${c.metiers[1]}`); }],
+  ["rgesn changed", "7", (ref) => { (ref as { rgesn: string }).rgesn = "rgesn@2023"; }],
+  ["poppler changed", "7", (ref) => { ref.poppler = "1.0.0"; }],
 ];
 for (const [name, rule, edit] of HAND_EDITS) {
   test(`rule ${rule} rejects: ${name}`, { skip }, () => {

@@ -56,6 +56,7 @@ export function verifySources(referential: Referential, facts: SourceFacts): Rul
         ...rules.checkPriorityCounts(criteria),
         ...rules.checkApplicableToAll(criteria),
         ...rules.checkDerivedFields(criteria),
+        ...rules.checkStructure(referential),
       ],
     },
     {
