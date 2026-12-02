@@ -290,3 +290,20 @@ test("case c comes before case e: a proposal on a non-critical cell stays among 
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.verdict_propose], ["evalue", "conforme", "mesure", null]);
   assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [["non_conforme", { niveau: "etape", ...C }]]);
 });
+
+// Fix round 2.
+
+test("a proposal of an incomplete cell, critical or not, is recorded but proposes nothing", () => {
+  for (const [statut, verdict, code] of [[202, "conforme", "a_verifier"], [203, "non_conforme", "ko"]] as const) {
+    const s = makeSet({ iterations: 2 });
+    for (const iteration of [1, 2]) for (const cell of [A, B]) s.releve("reseau", "ok", { ...cell, iteration }); // a and b: nothing to judge
+    s.releve("reseau", "ok", C); s.requete(C, { statut }); // c: iteration 1 only
+    const { resultat, constats } = runWith([proposing], MEASURED, s.build());
+    assert.deepEqual([resultat.etat, resultat.verdict_propose, resultat.motifs_proposition], ["a_confirmer", "na", [{ code: "tout_sans_objet", sujet: null }]]);
+    assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [[verdict, { niveau: "etape", ...C }]]);
+    const formerly = hashOf({ exigence: "9.1/stub", verdict, motifs: [{ code, sujet: null }] }); // what c's proposal made the fingerprint
+    s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: formerly }, "2027-01-01");
+    const confirmed = runWith([proposing], MEASURED, s.build()).resultat;
+    assert.deepEqual([confirmed.etat, confirmed.verdict, confirmed.confirmation?.statut], ["a_confirmer", null, "proposition_modifiee"]);
+  }
+});
