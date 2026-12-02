@@ -212,13 +212,15 @@ test("two confirmations of one requirement are an error naming it", () => {
   s.declaration("declaration.confirmation", { exigence: "9.1/stub", justification: "again" }, "2027-01-01");
   assert.throws(() => run(MEASURED, s.build()), /9\.1\/stub.*confirmation/);
 });
-test("a declaration without validite, or with a decision outside its type, is an error naming it", () => {
-  const s = makeSet(); const answer = s.declaration("declaration.reponse", { exigence: "9.2/declare" }, "2027-01-01");
-  const { validite, ...unbounded } = answer;
-  assert.ok(validite);
-  assert.throws(() => run(DECLARED, { ...s.build(), preuves: [unbounded] }), new RegExp(answer.id));
-  const t = makeSet(); const odd = t.declaration("declaration.reponse", { exigence: "9.2/declare", decision: "na" }, "2027-01-01");
-  assert.throws(() => run(DECLARED, t.build()), new RegExp(odd.id));
+test("an answer or a confirmation without validite, or with a decision outside its type, is an error naming it", () => {
+  for (const [type, req, outside] of [["declaration.reponse", DECLARED, "na"], ["declaration.confirmation", MEASURED, "peut-etre"]] as const) {
+    const s = makeSet(); const declared = s.declaration(type, { exigence: req.id }, "2027-01-01");
+    const { validite, ...unbounded } = declared;
+    assert.ok(validite);
+    assert.throws(() => run(req, { ...s.build(), preuves: [unbounded] }), new RegExp(`${declared.id}.*validite`));
+    const t = makeSet(); const odd = t.declaration(type, { exigence: req.id, decision: outside }, "2027-01-01");
+    assert.throws(() => run(req, t.build()), new RegExp(`${odd.id}.*decision`));
+  }
 });
 test("declared findings do not depend on the order of the records: the answers by evidence id, then the confirmation", () => {
   const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B, { statut: 202 });
@@ -281,4 +283,10 @@ test("two configuration findings that disagree are no contradiction", () => {
   const both = requirement("9.1/reglage", { nature: "configuration", maille: "etape", checks: ["reglage@1", "autre@1"] });
   const { resultat } = runWith([configured("reglage@1", "non_conforme"), configured("autre@1", "conforme")], both, makeSet().build());
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.contradictions], ["evalue", "non_conforme", "configuration", []]);
+});
+test("case c comes before case e: a proposal on a non-critical cell stays among the findings", () => {
+  const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B); s.requete(C, { statut: 203 });
+  const { resultat, constats } = runWith([proposing], MEASURED, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.verdict_propose], ["evalue", "conforme", "mesure", null]);
+  assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [["non_conforme", { niveau: "etape", ...C }]]);
 });
