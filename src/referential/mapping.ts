@@ -12,6 +12,9 @@ const THRESHOLD_NATURES = ["cite", "declare", "interprete"];
 // A condition comes from one of these two sections (PDF p. 8); a scope restriction may also quote the title.
 const CITATION_SECTIONS = ["mise_en_oeuvre", "moyen_de_test"];
 const PORTEE_SECTIONS = ["intitule", ...CITATION_SECTIONS];
+/** "<criterion>/<kebab-case-name>", for example "6.3/compression-texte". */
+export const REQUIREMENT_ID = /^\d\.\d+\/[a-z0-9]+(-[a-z0-9]+)*$/;
+const HAS_A_WORD = /[\p{L}\p{N}]/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,7 +40,8 @@ function checkExcerpt(value: unknown, sections: string[], path: string, errors: 
   }
   rejectUnknownFields(value, EXCERPT_FIELDS, path, errors);
   checkEnum(value.section, sections, `${path}.section`, errors);
-  if (typeof value.texte !== "string" || value.texte === "") errors.push(`${path}.texte: expected a non-empty string`);
+  // Any text is found in a section if it is empty or a lone punctuation mark: such a citation proves nothing.
+  if (typeof value.texte !== "string" || !HAS_A_WORD.test(value.texte)) errors.push(`${path}.texte: expected a text with at least one word`);
 }
 
 function checkExcerpts(value: unknown, sections: string[], path: string, errors: Errors): void {
@@ -73,10 +77,22 @@ function checkRequirement(value: unknown, location: string, errors: Errors): voi
   checkEnum(value.nature, PROVENANCES, `${path}: nature`, errors);
   checkEnum(value.maille, MAILLES, `${path}: maille`, errors);
   if (typeof value.publication !== "boolean") errors.push(`${path}: publication: expected a boolean`);
+  // What a service publishes is something it declares (ADR-002 D4).
+  if (value.publication === true && value.nature !== "declaration") errors.push(`${path}: publication: true requires nature "declaration"`);
   if (!Array.isArray(value.seuils)) errors.push(`${path}: seuils: expected a list`);
-  else value.seuils.forEach((threshold, index) => checkThreshold(threshold, `${path}: seuils[${index}]`, errors));
+  else {
+    const names = value.seuils.map((threshold) => (isRecord(threshold) ? threshold.nom : undefined));
+    value.seuils.forEach((threshold, index) => {
+      checkThreshold(threshold, `${path}: seuils[${index}]`, errors);
+      if (typeof names[index] === "string" && names.indexOf(names[index]) !== index) {
+        errors.push(`${path}: seuils[${index}]: the name ${JSON.stringify(names[index])} is used twice`);
+      }
+    });
+  }
   if (!isStringArray(value.checks)) errors.push(`${path}: checks: expected a list of strings`);
-  if (value.profils !== undefined && !isStringArray(value.profils)) errors.push(`${path}: profils: expected a list of strings`);
+  if (value.profils !== undefined && (!isStringArray(value.profils) || value.profils.some((profile) => profile.trim() === ""))) {
+    errors.push(`${path}: profils: expected a list of non-empty strings`);
+  }
 }
 
 /** Errors of shape in a parsed mapping; an empty list means `data` can be used as a `Mapping`. */
@@ -89,6 +105,11 @@ export function validateMapping(data: unknown, criterionIds: readonly string[]):
     errors.push("mapping_rev: expected an integer >= 1");
   }
   if (!isStringArray(data.retires)) errors.push("retires: expected a list of strings");
+  else {
+    for (const id of data.retires) {
+      if (!REQUIREMENT_ID.test(id)) errors.push(`retires: ${JSON.stringify(id)} is not a requirement id like "6.3/compression-texte"`);
+    }
+  }
 
   const toSplit = isStringArray(data.a_decouper) ? data.a_decouper : [];
   if (!isStringArray(data.a_decouper)) errors.push("a_decouper: expected a list of strings");

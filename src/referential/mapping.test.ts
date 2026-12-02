@@ -27,3 +27,27 @@ test("checks citation sections and threshold requirements", () => {
   assert.match(errors, /citations.*objectif/);
   assert.match(errors, /seuils.*citation/);
 });
+test("names a missing maille", () => {
+  const { maille, ...rest } = req;
+  assert.match(validateMapping({ ...base, exigences: { "6.3": [rest] } }, IDS).join("\n"), /6\.3\/compression-texte.*maille/);
+});
+test("a citation needs at least one word", () => {
+  for (const texte of ["", " ", ".", "« »"]) {
+    const bad = { ...req, citations: [{ section: "moyen_de_test", texte }] };
+    assert.match(validateMapping({ ...base, exigences: { "6.3": [bad] } }, IDS).join("\n"), /citations\[0\]\.texte/, JSON.stringify(texte));
+  }
+});
+test("something to publish is always a declaration", () => {
+  const published = { ...req, publication: true };
+  assert.match(validateMapping({ ...base, exigences: { "6.3": [published] } }, IDS).join("\n"), /6\.3\/compression-texte.*publication.*declaration/);
+  assert.deepEqual(validateMapping({ ...base, exigences: { "6.3": [{ ...published, nature: "declaration" }] } }, IDS), []);
+});
+test("rejects a threshold name used twice, a malformed retired id and an empty profile", () => {
+  const seuil = { nom: "max", nature: "declare" };
+  const edited = { ...base, retires: ["6.3/ancien", "n'importe quoi"], exigences: { "6.3": [{ ...req, seuils: [seuil, seuil], profils: [""] }] } };
+  const errors = validateMapping(edited, IDS).join("\n");
+  assert.match(errors, /seuils\[1\].*"max".*twice/);
+  assert.match(errors, /retires.*"n'importe quoi"/);
+  assert.doesNotMatch(errors, /6\.3\/ancien/);
+  assert.match(errors, /profils/);
+});

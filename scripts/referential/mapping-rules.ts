@@ -1,6 +1,7 @@
 // Automatic controls on the hand-written mapping (ADR-002 D7, rules 9 to 13) and the count of D6.
 // Every rule returns its errors; an empty list means the rule passes. The mapping shape is validated before.
 import type { CheckDefinition } from "../../src/checks/registry.ts";
+import { REQUIREMENT_ID } from "../../src/referential/mapping.ts";
 import type { Excerpt, Mapping, Provenance, Referential, Requirement, SectionName } from "../../src/referential/types.ts";
 import { sectionText } from "./blocks.ts";
 
@@ -74,10 +75,7 @@ export function checkRequirementIds(mapping: Mapping): string[] {
     if (seen.has(id)) errors.push(`${id}: duplicate id`);
     seen.add(id);
     if (mapping.retires.includes(id)) errors.push(`${id}: id is listed in retires and cannot be reused`);
-    const [prefix, name, ...rest] = id.split("/");
-    if (prefix !== criterionId || rest.length > 0 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name ?? "")) {
-      errors.push(`${id}: expected "${criterionId}/<kebab-case-name>"`);
-    }
+    if (!REQUIREMENT_ID.test(id) || !id.startsWith(`${criterionId}/`)) errors.push(`${id}: expected "${criterionId}/<kebab-case-name>"`);
   }
   return errors;
 }
