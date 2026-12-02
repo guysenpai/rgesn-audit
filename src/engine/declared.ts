@@ -1,5 +1,6 @@
 // What a team declares for a requirement (ADR-001 D5, ADR-000 D6 rule 4, T6, T14): its answers, as findings, and its confirmation.
 import type { Evidence, EvidenceSet } from "../evidence/records.ts";
+import { evidenceType } from "../evidence/types.ts";
 import type { Requirement } from "../referential/types.ts";
 import type { Finding, Issue, Verdict } from "./types.ts";
 
@@ -18,11 +19,19 @@ function isExpired(evidence: Evidence, date: string): boolean {
   return evidence.validite.expire_le < date;
 }
 
-function decisionOf<T extends Verdict>(evidence: Evidence, allowed: readonly T[]): T {
-  const decision = allowed.find((value) => value === evidence.charge.decision);
-  if (decision === undefined) throw new Error(`${evidence.id}: decision ${JSON.stringify(evidence.charge.decision)} is not one of ${allowed.join(", ")}`);
+// The engine's own verdicts: a decision it does not know is refused even if a type allowed it.
+const isVerdict = (value: unknown): value is Verdict => value === "conforme" || value === "non_conforme" || value === "na";
+
+// The decisions a declaration may carry are those of its evidence type.
+function decisionOf(evidence: Evidence): Verdict {
+  const allowed = evidenceType(evidence.type).champs.decision?.valeurs ?? [];
+  const decision = evidence.charge.decision;
+  if (!isVerdict(decision) || !allowed.includes(decision)) throw new Error(`${evidence.id}: decision ${JSON.stringify(decision)} is not one of ${allowed.join(", ")}`);
   return decision;
 }
+
+// na says there is nothing to judge.
+const issueOf = (decision: Verdict): Issue => (decision === "na" ? "sans_objet" : decision);
 
 // By id, so that the order of the records in the set changes nothing. Ids are unique in a set.
 const declarationsOf = (requirement: Requirement, jeu: EvidenceSet, type: string) =>
@@ -37,7 +46,7 @@ const declaredFinding = (requirement: Requirement, evidence: Evidence, issue: Is
 
 export function answersOf(requirement: Requirement, jeu: EvidenceSet, date: string): FindingFields[] {
   return declarationsOf(requirement, jeu, "declaration.reponse")
-    .map((evidence) => declaredFinding(requirement, evidence, decisionOf(evidence, ["conforme", "non_conforme"]), isExpired(evidence, date)));
+    .map((evidence) => declaredFinding(requirement, evidence, issueOf(decisionOf(evidence)), isExpired(evidence, date)));
 }
 
 /** The confirmation of the requirement, if any. A second one is an error, as in the file reader. */
@@ -45,9 +54,9 @@ export function confirmationOf(requirement: Requirement, jeu: EvidenceSet, date:
   const [evidence, ...others] = declarationsOf(requirement, jeu, "declaration.confirmation");
   if (others.length > 0) throw new Error(`${requirement.id}: several declaration.confirmation evidences`);
   if (evidence === undefined) return undefined;
-  const decision = decisionOf(evidence, ["conforme", "non_conforme", "na"]);
+  const decision = decisionOf(evidence);
   return {
     evidence, proposition: evidence.charge.proposition, decision, expired: isExpired(evidence, date),
-    finding: declaredFinding(requirement, evidence, decision === "na" ? "sans_objet" : decision, false),
+    finding: declaredFinding(requirement, evidence, issueOf(decision), false),
   };
 }
