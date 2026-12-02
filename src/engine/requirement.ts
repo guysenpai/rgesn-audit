@@ -11,7 +11,8 @@ import type { Cell, CheckOutcome, Contradiction, Finding, Issue, Motif, Requirem
 
 export type RequirementInput = { jeu: EvidenceSet; checks: readonly Check[]; configuration: Configuration; date_evaluation: string };
 
-type CellOutcome = { cell: Cell; retained: Finding | undefined; failed: boolean };
+// proposed: a proposal covers the cell, which is complete in findings of any force.
+type CellOutcome = { cell: Cell; retained: Finding | undefined; failed: boolean; proposed: boolean };
 type Decision = Pick<RequirementResult, "etat" | "verdict" | "provenance" | "verdict_propose" | "empreinte_proposition" | "motifs_proposition">;
 
 const PROVENANCE_RANK: Record<Provenance, number> = { declaration: 1, configuration: 2, mesure: 3 };
@@ -149,14 +150,20 @@ const levelOf = (checks: readonly Check[]): Provenance =>
   checks.reduce<Provenance>((level, check) => (atLeast(check.provenance, level) ? check.provenance : level), "declaration");
 
 /**
+ * Every check the requirement cites has one of these findings in the cell at every iteration: the findings of one check do
+ * not stand for another's missing iteration. True for a requirement without a check.
+ */
+const complete = (cell: Cell, findings: readonly Finding[], plan: Plan, checkIds: readonly string[]) =>
+  checkIds.every((id) => iterationsOf(plan).every((iteration) => findings.some((finding) => finding.check === id && finding.iteration === iteration && coversCell(finding, cell))));
+
+/**
  * The strongest established finding that covers the cell, among those at or above the level; one below it only serves
- * contradictions. A measure clears the cell only if every check of the requirement has an established finding there at
- * every iteration: the findings of one check do not stand for another's missing iteration.
+ * contradictions. A measure clears the cell only if the cell is complete in established findings.
  */
 function retain(cell: Cell, findings: readonly Finding[], plan: Plan, checkIds: readonly string[], level: Provenance): Finding | undefined {
   const established = findings.filter((finding) => finding.force === "etabli" && coversCell(finding, cell));
-  const complete = checkIds.every((id) => iterationsOf(plan).every((iteration) => established.some((finding) => finding.check === id && finding.iteration === iteration)));
-  const counted = established.filter((finding) => atLeast(finding.provenance, level) && (complete || finding.provenance !== "mesure" || finding.issue === "non_conforme"));
+  const measured = complete(cell, established, plan, checkIds);
+  const counted = established.filter((finding) => atLeast(finding.provenance, level) && (measured || finding.provenance !== "mesure" || finding.issue === "non_conforme"));
   return counted.reduce<Finding | undefined>((best, finding) => (best === undefined || stronger(finding, best) ? finding : best), undefined);
 }
 
@@ -206,7 +213,7 @@ function decide(requirement: Requirement, outcomes: readonly CellOutcome[], prop
     return settled("evalue", "conforme", weakest);
   }
   // Case e, before f: only a human confirmation is missing.
-  const covered = critical.every(({ cell, retained }) => retained !== undefined || proposals.some((proposal) => coversCell(proposal, cell)));
+  const covered = critical.every(({ retained, proposed }) => retained !== undefined || proposed);
   const proposed = covered ? proposedVerdict(outcomes, proposals) : undefined;
   if (proposed === undefined) return settled("non_evalue", null, null);
   return {
@@ -244,9 +251,13 @@ export function evaluateRequirement(requirement: Requirement, input: Requirement
   const level = levelOf(checks);
   const measured = measure(requirement, checks, cells, input);
   const findings = [...measured.findings, ...answersOf(requirement, input.jeu, input.date_evaluation).map(seal)];
-  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks, level), failed: measured.failedCells.has(cell) }));
   // The level holds for proposals too: one below it is recorded but proposes nothing (ADR-001 D4 rule 4, ADR-000 D6 rule 4).
   const proposals = findings.filter((finding) => finding.force === "propose" && atLeast(finding.provenance, level));
+  const outcomes = cells.map((cell) => ({
+    cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks, level), failed: measured.failedCells.has(cell),
+    // A proposal waits for a human, not for a measure: it covers a cell only where every cited check reported at every iteration.
+    proposed: proposals.some((proposal) => coversCell(proposal, cell)) && complete(cell, findings, input.jeu.plan, requirement.checks),
+  }));
   const confirmed = confirm(decide(requirement, outcomes, proposals), proposals, confirmationOf(requirement, input.jeu, input.date_evaluation));
   const constats = confirmed.finding === undefined ? findings : [...findings, confirmed.finding];
   const critical = outcomes.filter(({ cell }) => cell.critique);

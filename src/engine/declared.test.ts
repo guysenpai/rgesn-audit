@@ -258,3 +258,24 @@ test("only critical cells must be covered: nothing on a non-critical cell still 
   const { resultat } = run(MEASURED, s.build());
   assert.deepEqual([resultat.etat, resultat.empreinte_proposition], ["a_confirmer", STUB_FINGERPRINT]);
 });
+
+// Fix round 1.
+
+test("a proposal does not cover a cell where an iteration was never measured, even confirmed", () => {
+  const s = makeSet({ iterations: 2 }); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); // iteration 1 only
+  s.requete(A, { statut: 202 }); s.requete(B, { statut: 202 });
+  assert.deepEqual(summary(MEASURED, s.build()), ["non_evalue", null, null]);
+  s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: STUB_FINGERPRINT }, "2027-01-01");
+  const { resultat } = run(MEASURED, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
+});
+test("a proposal does not cover a cell where a cited check never ran, even confirmed", () => {
+  const dns: Check = { ...stubCheck, id: "dns@1", reads: ["hote.dns"] };
+  const both = requirement("9.1/stub", { nature: "mesure", maille: "etape", checks: ["stub@1", "dns@1"] });
+  const s = makeSet(); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); // no hote relevé: dns@1 is never called
+  s.requete(A, { statut: 202 }); s.requete(B, { statut: 202 });
+  assert.equal(runWith([stubCheck, dns], both, s.build()).resultat.etat, "non_evalue");
+  s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: STUB_FINGERPRINT }, "2027-01-01");
+  const { resultat } = runWith([stubCheck, dns], both, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
+});
