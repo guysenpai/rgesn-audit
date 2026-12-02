@@ -130,10 +130,13 @@ const coversCell = (finding: Finding, cell: Cell) => covers(finding.perimetre, s
 const stronger = (a: Finding, b: Finding) =>
   (PROVENANCE_RANK[a.provenance] - PROVENANCE_RANK[b.provenance] || ISSUE_RANK[a.issue] - ISSUE_RANK[b.issue]) > 0;
 
-/** The strongest established finding that covers the cell; a measure clears the cell only if every iteration has a finding. */
-function retain(cell: Cell, findings: readonly Finding[], plan: Plan): Finding | undefined {
+/**
+ * The strongest established finding that covers the cell. A measure clears the cell only if every check of the requirement
+ * has an established finding there at every iteration: the findings of one check do not stand for another's missing iteration.
+ */
+function retain(cell: Cell, findings: readonly Finding[], plan: Plan, checkIds: readonly string[]): Finding | undefined {
   const established = findings.filter((finding) => finding.force === "etabli" && coversCell(finding, cell));
-  const complete = iterationsOf(plan).every((iteration) => established.some((finding) => finding.iteration === iteration));
+  const complete = checkIds.every((id) => iterationsOf(plan).every((iteration) => established.some((finding) => finding.check === id && finding.iteration === iteration)));
   const counted = established.filter((finding) => complete || finding.provenance !== "mesure" || finding.issue === "non_conforme");
   return counted.reduce<Finding | undefined>((best, finding) => (best === undefined || stronger(finding, best) ? finding : best), undefined);
 }
@@ -165,7 +168,7 @@ export function evaluateRequirement(requirement: Requirement, input: Requirement
   const cells = cellsOf(requirement, input.jeu.plan);
   const checks = checksOf(requirement, input.checks);
   const { findings, failedCells } = measure(requirement, checks, cells, input);
-  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan), failed: failedCells.has(cell) }));
+  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks), failed: failedCells.has(cell) }));
   const critical = outcomes.filter(({ cell }) => cell.critique);
   return {
     resultat: {

@@ -5,7 +5,7 @@ import { contentId } from "../evidence/canonical.ts";
 import type { EvidenceSet } from "../evidence/records.ts";
 import { makeSet, requirement, stubCheck } from "../testing/sets.ts";
 import { cellsOf, evaluateRequirement } from "./requirement.ts";
-import type { CheckOutcome } from "./types.ts";
+import type { CheckOutcome, Issue } from "./types.ts";
 
 const R = requirement("9.1/stub", { nature: "mesure", maille: "etape", checks: ["stub@1"] });
 const A = { parcours: "p", etape: "a" }, B = { parcours: "p", etape: "b" }, C = { parcours: "q", etape: "c" };
@@ -186,4 +186,24 @@ test("what a check returns is checked where it enters", () => {
   assert.doesNotThrow(() => run(jeu, [returning({ force: "propose" }, false)], faux));
   assert.throws(() => run(jeu, [returning({ motifs: [{ code: "inconnu", sujet: null }] })], faux), /faux@1.*inconnu/);
   assert.throws(() => run(jeu, [returning({ preuves: [dns.id] })], faux), new RegExp(`faux@1.*${dns.id}`));
+});
+
+// Fix round 1.
+
+// Two iterations, the reseau relevé at iteration 1 only; the hote relevé of the profile is ok.
+const firstIterationOnly = () => {
+  const s = makeSet({ iterations: 2 }); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); s.releve("hote", "ok"); s.requete(A); s.requete(B);
+  return s.build();
+};
+const stubAnd = (other: string) => requirement("9.1/stub", { nature: "mesure", maille: "etape", checks: ["stub@1", other] });
+const configurationCheck = (issue: Issue): Check => ({ ...stubCheck, id: "reglage@1", provenance: "configuration", reads: [], run: () => ({ issue, force: "etabli", preuves: [], motifs: [] }) });
+
+test("another check's findings do not fill an iteration a measuring check missed: configuration", () => {
+  const { resultat } = run(firstIterationOnly(), [stubCheck, configurationCheck("sans_objet")], stubAnd("reglage@1"));
+  assert.deepEqual([resultat.etat, resultat.verdict], ["non_evalue", null]);
+});
+test("another check's findings do not fill an iteration a measuring check missed: measure", () => {
+  const dns: Check = { ...stubCheck, id: "dns@1", reads: ["hote.dns"] }; // called at both iterations, sans_objet without hote.dns evidence
+  const { resultat } = run(firstIterationOnly(), [stubCheck, dns], stubAnd("dns@1"));
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.couverture], ["non_evalue", null, { cellules_critiques: 2, couvertes: 0 }]);
 });
