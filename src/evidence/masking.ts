@@ -41,25 +41,26 @@ export function maskUrl(raw: string, tokenize: (value: string) => string): { url
     return "{id}";
   };
   // A query parameter or a path parameter: the name is kept unless it is id-shaped, a non-empty value is replaced.
-  const maskPair = (pair: string) => {
+  // "+" is a space in a query (form encoding) and a literal character in a path.
+  const maskPair = (pair: string, plusIsSpace: boolean) => {
     const equals = pair.indexOf("=");
     const name = equals === -1 ? pair : pair.slice(0, equals);
     const value = pair.slice(name.length + 1);
     const shownName = maskId(name);
     if (value === "") return shownName + pair.slice(name.length);
-    jetons.push(tokenize(decode(value.replaceAll("+", " ")) ?? value));
+    jetons.push(tokenize(decode(plusIsSpace ? value.replaceAll("+", " ") : value) ?? value));
     return `${shownName}={v}`;
   };
   const maskSegment = (segment: string) => {
     const whole = maskId(segment);
     if (whole !== segment || !segment.includes(";")) return whole;
     const [head = "", ...parameters] = segment.split(";");
-    return [maskId(head), ...parameters.map(maskPair)].join(";");
+    return [maskId(head), ...parameters.map((parameter) => maskPair(parameter, false))].join(";");
   };
 
   // Built by hand: a URL object would percent-encode the braces of {id}. URL's own path and search keep percent-encoding as written.
   const path = parsed.pathname.split("/").map(maskSegment).join("/");
-  const query = parsed.search.slice(1).split("&").map(maskPair).join("&");
+  const query = parsed.search.slice(1).split("&").map((pair) => maskPair(pair, true)).join("&");
   return { url: `${parsed.protocol}//${parsed.host}${path}${parsed.search ? `?${query}` : ""}`, jetons };
 }
 
@@ -67,11 +68,12 @@ export function maskHeaders(raw: Record<string, string>): Record<string, string>
   return Object.fromEntries(Object.entries(raw).map(([name, value]) => [name.toLowerCase(), value] as const).filter(([name]) => HEADER_WHITELIST.includes(name)));
 }
 
-/** Indexes of the canaries that appear in the text, as written, percent-encoded or form-encoded (space as +), in any case. */
+// Each run of %XX is decoded as UTF-8 when valid and left as written otherwise: never throws, whatever the text.
+const decodeLeniently = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? run);
+
+/** Indexes of the canaries that appear in the text, in any case, as written, percent-decoded, or percent-decoded with + read as a space. */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
-  const haystack = text.toLowerCase();
-  return canaries.flatMap((canary, index) => {
-    const encoded = encodeURIComponent(canary).toLowerCase();
-    return [canary.toLowerCase(), encoded, encoded.replaceAll("%20", "+")].some((form) => haystack.includes(form)) ? [index] : [];
-  });
+  const decoded = decodeLeniently(text);
+  const haystacks = [text, decoded, decoded.replaceAll("+", " ")].map((form) => form.toLowerCase());
+  return canaries.flatMap((canary, index) => (haystacks.some((haystack) => haystack.includes(canary.toLowerCase())) ? [index] : []));
 }

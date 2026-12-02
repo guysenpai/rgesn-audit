@@ -72,6 +72,14 @@ test("path parameters are masked like query parameters", () => {
   // The whole segment is tested first: an e-mail followed by parameters is one id.
   assert.deepEqual(maskUrl("https://h.fr/a.martin%40acme.fr;x=1", tokenize), { url: "https://h.fr/{id}", jetons: [tokenize("a.martin@acme.fr;x=1")] });
 });
+test("an id-shaped path parameter without a value is replaced", () => {
+  assert.equal(url("https://h.fr/a;4821300977/x"), "https://h.fr/a;{id}/x");
+});
+test("+ is a space in a query parameter and a literal plus in a path parameter", () => {
+  const identity = (value: string) => value;
+  assert.deepEqual(maskUrl("https://h.fr/a;k=x+y/b", identity).jetons, ["x+y"]);
+  assert.deepEqual(maskUrl("https://h.fr/a?k=x+y", identity).jetons, ["x y"]);
+});
 test("an e-mail with an encoded slash is still an e-mail", () => {
   assert.equal(url("https://h.fr/x/a%2Fb%40c.fr/y"), "https://h.fr/x/{id}/y");
 });
@@ -94,4 +102,14 @@ test("canaries are found raw, encoded and in any case", () => {
 });
 test("a canary with a space is found form-encoded", () => {
   assert.deepEqual(findCanaries("?nom=Camille+Martin&x=1", ["Camille Martin", "Jean Dupont"]), [0]);
+});
+test("a canary is found under any percent-encoding, in any case", () => {
+  assert.deepEqual(findCanaries("?n=O%27Brien", ["O'Brien"]), [0]);
+  assert.deepEqual(findCanaries("?n=zo%c3%a9-martin", ["Zoé-Martin"]), [0]);
+});
+test("a malformed percent sequence in the text neither throws nor hides a real hit", () => {
+  assert.deepEqual(findCanaries("?a=100%&b=%E0%A4%A&n=O%27Brien", ["O'Brien", "Jean"]), [0]);
+});
+test("a canary with a lone surrogate is not found and does not throw", () => {
+  assert.deepEqual(findCanaries("abc", ["\ud800", "abc"]), [1]);
 });
