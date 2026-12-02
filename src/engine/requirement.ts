@@ -9,7 +9,7 @@ import type { Cell, CheckOutcome, Contradiction, Finding, Issue, Motif, Requirem
 
 export type RequirementInput = { jeu: EvidenceSet; checks: readonly Check[]; configuration: Configuration; date_evaluation: string };
 
-type CellOutcome = { cellule: Cell; retenu: Finding | undefined; echec: boolean };
+type CellOutcome = { cell: Cell; retained: Finding | undefined; failed: boolean };
 
 const PROVENANCE_RANK: Record<Provenance, number> = { declaration: 1, configuration: 2, mesure: 3 };
 const ISSUE_RANK: Record<Issue, number> = { sans_objet: 1, conforme: 2, non_conforme: 3 };
@@ -43,15 +43,15 @@ const scopeOf = (cell: Cell): Scope =>
 const atCell = (record: Releve | Evidence, cell: Cell, iteration: number) =>
   covers(scopeOf(cell), record.perimetre) && record.coord.profil === cell.profil && record.coord.passe === "mesure" && record.coord.iteration === iteration;
 
-type Status = "ok" | "echec" | "absent";
+type Status = "ok" | "failed" | "missing";
 
 function collectorStatus(releves: readonly Releve[], collecteur: string, where: (releve: Releve) => boolean): Status {
   const found = releves.filter((releve) => releve.collecteur === collecteur && where(releve));
-  if (found.some((releve) => releve.statut === "echec")) return "echec";
-  return found.length > 0 && found.every((releve) => releve.statut === "ok") ? "ok" : "absent";
+  if (found.some((releve) => releve.statut === "echec")) return "failed";
+  return found.length > 0 && found.every((releve) => releve.statut === "ok") ? "ok" : "missing";
 }
 
-/** echec if a collector of the types the check reads failed; otherwise ok only if each of them has relevés, all ok. */
+/** failed if a collector of the types the check reads failed; otherwise ok only if each of them has relevés, all ok. */
 function relevesStatus(check: Check, jeu: EvidenceSet, cell: Cell, iteration: number): Status {
   const statuses = check.reads.map((name) => {
     const type = evidenceType(name);
@@ -59,8 +59,8 @@ function relevesStatus(check: Check, jeu: EvidenceSet, cell: Cell, iteration: nu
       ? (releve) => atCell(releve, cell, iteration)
       : (releve) => releve.perimetre.niveau === "service" && releve.coord.profil === cell.profil);
   });
-  if (statuses.includes("echec")) return "echec";
-  return statuses.every((status) => status === "ok") ? "ok" : "absent";
+  if (statuses.includes("failed")) return "failed";
+  return statuses.every((status) => status === "ok") ? "ok" : "missing";
 }
 
 // Calling a check
@@ -108,19 +108,19 @@ function findingOf(requirement: Requirement, check: Check, cell: Cell, iteration
 
 /** The findings of the checks, in the order of the cells, then of the iterations; and the cells where a collector failed. */
 function measure(requirement: Requirement, checks: readonly Check[], cells: readonly Cell[], input: RequirementInput) {
-  const constats: Finding[] = [];
-  const echecs = new Set<Cell>();
+  const findings: Finding[] = [];
+  const failedCells = new Set<Cell>();
   for (const cell of cells) {
     for (const iteration of iterationsOf(input.jeu.plan)) {
       for (const check of checks) {
         const status = relevesStatus(check, input.jeu, cell, iteration);
-        if (status === "echec") echecs.add(cell);
+        if (status === "failed") failedCells.add(cell);
         if (status !== "ok") continue;
-        constats.push(findingOf(requirement, check, cell, iteration, callCheck(check, cell, iteration, input)));
+        findings.push(findingOf(requirement, check, cell, iteration, callCheck(check, cell, iteration, input)));
       }
     }
   }
-  return { constats, echecs };
+  return { findings, failedCells };
 }
 
 // Retaining
@@ -131,31 +131,31 @@ const stronger = (a: Finding, b: Finding) =>
   (PROVENANCE_RANK[a.provenance] - PROVENANCE_RANK[b.provenance] || ISSUE_RANK[a.issue] - ISSUE_RANK[b.issue]) > 0;
 
 /** The strongest established finding that covers the cell; a measure clears the cell only if every iteration has a finding. */
-function retain(cell: Cell, constats: readonly Finding[], plan: Plan): Finding | undefined {
-  const established = constats.filter((finding) => finding.force === "etabli" && coversCell(finding, cell));
+function retain(cell: Cell, findings: readonly Finding[], plan: Plan): Finding | undefined {
+  const established = findings.filter((finding) => finding.force === "etabli" && coversCell(finding, cell));
   const complete = iterationsOf(plan).every((iteration) => established.some((finding) => finding.iteration === iteration));
   const counted = established.filter((finding) => complete || finding.provenance !== "mesure" || finding.issue === "non_conforme");
   return counted.reduce<Finding | undefined>((best, finding) => (best === undefined || stronger(finding, best) ? finding : best), undefined);
 }
 
 // Within one provenance (ADR-001 D6): the same means of proof giving opposite issues in one cell.
-function instabilities({ cellule, retenu }: CellOutcome, constats: readonly Finding[]): Contradiction[] {
-  if (retenu === undefined) return [];
-  return constats
-    .filter((finding) => finding.force === "etabli" && coversCell(finding, cellule) && finding.provenance === retenu.provenance && finding.issue === OPPOSED[retenu.issue])
-    .map((finding) => ({ nature: "instabilite", cellule: { profil: cellule.profil, parcours: cellule.parcours, etape: cellule.etape }, retenu: retenu.id, ecarte: finding.id }));
+function instabilities({ cell, retained }: CellOutcome, findings: readonly Finding[]): Contradiction[] {
+  if (retained === undefined) return [];
+  return findings
+    .filter((finding) => finding.force === "etabli" && coversCell(finding, cell) && finding.provenance === retained.provenance && finding.issue === OPPOSED[retained.issue])
+    .map((finding) => ({ nature: "instabilite", cellule: { profil: cell.profil, parcours: cell.parcours, etape: cell.etape }, retenu: retained.id, ecarte: finding.id }));
 }
 
 // Deciding
 
 function decide(outcomes: readonly CellOutcome[]): Pick<RequirementResult, "etat" | "verdict" | "provenance"> {
-  const against = outcomes.find(({ retenu }) => retenu?.issue === "non_conforme")?.retenu;
+  const against = outcomes.find(({ retained }) => retained?.issue === "non_conforme")?.retained;
   if (against !== undefined) return { etat: "evalue", verdict: "non_conforme", provenance: against.provenance };
-  const critical = outcomes.filter(({ cellule }) => cellule.critique);
-  if (critical.some(({ echec }) => echec)) return { etat: "erreur", verdict: null, provenance: null };
-  const retained = critical.flatMap(({ retenu }) => (retenu === undefined ? [] : [retenu]));
-  if (retained.length === critical.length && retained.some(({ issue }) => issue === "conforme")) {
-    const weakest = retained.map(({ provenance }) => provenance).reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
+  const critical = outcomes.filter(({ cell }) => cell.critique);
+  if (critical.some(({ failed }) => failed)) return { etat: "erreur", verdict: null, provenance: null };
+  const found = critical.flatMap(({ retained }) => retained ?? []);
+  if (found.length === critical.length && found.some(({ issue }) => issue === "conforme")) {
+    const weakest = found.map(({ provenance }) => provenance).reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
     return { etat: "evalue", verdict: "conforme", provenance: weakest };
   }
   return { etat: "non_evalue", verdict: null, provenance: null };
@@ -164,15 +164,15 @@ function decide(outcomes: readonly CellOutcome[]): Pick<RequirementResult, "etat
 export function evaluateRequirement(requirement: Requirement, input: RequirementInput): { resultat: RequirementResult; constats: Finding[] } {
   const cells = cellsOf(requirement, input.jeu.plan);
   const checks = checksOf(requirement, input.checks);
-  const { constats, echecs } = measure(requirement, checks, cells, input);
-  const outcomes = cells.map((cellule) => ({ cellule, retenu: retain(cellule, constats, input.jeu.plan), echec: echecs.has(cellule) }));
-  const critical = outcomes.filter(({ cellule }) => cellule.critique);
+  const { findings, failedCells } = measure(requirement, checks, cells, input);
+  const outcomes = cells.map((cell) => ({ cell, retained: retain(cell, findings, input.jeu.plan), failed: failedCells.has(cell) }));
+  const critical = outcomes.filter(({ cell }) => cell.critique);
   return {
     resultat: {
       exigence: requirement.id, ...decide(outcomes), verdict_propose: null, empreinte_proposition: null, motifs_proposition: [],
-      couverture: { cellules_critiques: critical.length, couvertes: critical.filter(({ retenu }) => retenu !== undefined).length },
-      constats: constats.map(({ id }) => id).sort(), contradictions: outcomes.flatMap((outcome) => instabilities(outcome, constats)), confirmation: null,
+      couverture: { cellules_critiques: critical.length, couvertes: critical.filter(({ retained }) => retained !== undefined).length },
+      constats: findings.map(({ id }) => id).sort(), contradictions: outcomes.flatMap((outcome) => instabilities(outcome, findings)), confirmation: null,
     },
-    constats,
+    constats: findings,
   };
 }
