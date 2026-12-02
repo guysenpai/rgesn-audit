@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readPdfPages, skipUnlessReferencePoppler } from "./pdf.ts";
-import { parseFamily, parseFiche, segmentPages, type Segment } from "./fiches.ts";
+import { blockTexts } from "./blocks.ts";
+import { parseFamily, parseFiche, plainText, segmentPages, type Segment } from "./fiches.ts";
 
 const PDF = "docs/rgesn/referentiel_general_ecoconception_des_services_numeriques_version_2024.pdf";
 const skip = skipUnlessReferencePoppler();
@@ -59,4 +60,34 @@ test("families", { skip }, () => {
     [5, "Contenus"], [6, "Frontend"], [7, "Backend"], [8, "Hébergement"], [9, "Algorithmie"],
   ]);
   assert.deepEqual(families[6]!.introduction, [{ type: "paragraphe", texte: "La partie s’intéresse à l’ensemble des composants en opération côté serveur pour permettre le fonctionnement d’un service numérique." }]);
+});
+
+/** First place where `plain` and `parsed` diverge, ignoring whitespace and the bullets that parsing turns into list structure. */
+function firstDivergence(plain: string, parsed: string): string | null {
+  const a = plain.replace(/\s/g, "");
+  const b = parsed.replace(/\s/g, "");
+  let j = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[j]) j++;
+    else if (a[i] !== "•" && a[i] !== "-") return `lost near "${a.slice(Math.max(0, i - 30), i + 30)}"`;
+  }
+  return j === b.length ? null : `added "${b.slice(j, j + 60)}"`;
+}
+test("parsing loses and adds no character, in any fiche or family page", { skip }, () => {
+  for (const segment of segments) {
+    let parsed: string[];
+    if (segment.kind === "fiche") {
+      const f = parseFiche(segment);
+      const texts = (name: keyof typeof f.sections) => f.sections[name].flatMap(blockTexts);
+      parsed = [f.id, f.intitule, "Cible :", f.cible, "Métiers concernés :", f.metiers.join(","),
+        "OBJECTIF", ...texts("objectif"), "MISE EN ŒUVRE", ...texts("mise_en_oeuvre"),
+        "MOYEN DE TEST OU DE CONTRÔLE", ...texts("moyen_de_test"),
+        ...(f.sections.pour_aller_plus_loin.length > 0 ? ["POUR ALLER PLUS LOIN", ...texts("pour_aller_plus_loin")] : [])];
+    } else {
+      const family = parseFamily(segment);
+      parsed = [String(family.numero), family.intitule, ...family.introduction.flatMap(blockTexts)];
+    }
+    const where = segment.kind === "fiche" ? segment.id : `family ${segment.numero}`;
+    assert.equal(firstDivergence(plainText(segment), parsed.join(" ")), null, where);
+  }
 });
