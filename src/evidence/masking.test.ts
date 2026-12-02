@@ -36,8 +36,51 @@ test("a token is computed on the decoded value", () => {
 test("a segment or a value that cannot be decoded is masked on its raw text", () => {
   assert.deepEqual(maskUrl("https://h.fr/100%?q=%E0%A4%A", tokenize), { url: "https://h.fr/{id}?q={v}", jetons: [tokenize("100%"), tokenize("%E0%A4%A")] });
 });
-test("a string that is not a URL is refused", () => {
-  assert.throws(() => maskUrl("not a url", tokenize), TypeError);
+test("a parameter name that cannot be decoded is hidden like a segment", () => {
+  assert.deepEqual(maskUrl("https://h.fr/a?100%=1;x", tokenize), { url: "https://h.fr/a?{id}={v}", jetons: [tokenize("100%"), tokenize("1;x")] });
+});
+test("a URL that is not http(s), or not a URL, is refused without echoing the input", () => {
+  for (const raw of ["data:text/plain,secret", "blob:https://h.fr/3f2b8c1e-9a4d-4e2b-8c1e-9a4d4e2b8c1e", "mailto:a@b.fr", "not a url"])
+    assert.throws(
+      () => maskUrl(raw, tokenize),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.equal(error.message, "not an http(s) URL");
+        assert.equal("cause" in error, false);
+        assert.equal("input" in error, false);
+        return true;
+      },
+      raw,
+    );
+});
+test("http and https are both accepted", () => {
+  assert.equal(url("http://h.fr/a"), "http://h.fr/a");
+  assert.equal(url("https://h.fr/a"), "https://h.fr/a");
+});
+test("a parameter name that has the shape of an id is replaced, with or without a value", () => {
+  assert.deepEqual(maskUrl("https://h.fr/a?4821300977&jean.dupont%40acme.fr=1&debug&eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc=", tokenize), {
+    url: "https://h.fr/a?{id}&{id}={v}&debug&{id}=",
+    jetons: [tokenize("4821300977"), tokenize("jean.dupont@acme.fr"), tokenize("1"), tokenize("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc")],
+  });
+});
+test("path parameters are masked like query parameters", () => {
+  assert.deepEqual(maskUrl("https://h.fr/app/page.jsp;jsessionid=5A3B9C/x", tokenize), { url: "https://h.fr/app/page.jsp;jsessionid={v}/x", jetons: [tokenize("5A3B9C")] });
+  assert.deepEqual(maskUrl("https://h.fr/users/4521;v=2;flag;empty=;4821300977=z", tokenize), {
+    url: "https://h.fr/users/{id};v={v};flag;empty=;{id}={v}",
+    jetons: [tokenize("4521"), tokenize("2"), tokenize("4821300977"), tokenize("z")],
+  });
+  // The whole segment is tested first: an e-mail followed by parameters is one id.
+  assert.deepEqual(maskUrl("https://h.fr/a.martin%40acme.fr;x=1", tokenize), { url: "https://h.fr/{id}", jetons: [tokenize("a.martin@acme.fr;x=1")] });
+});
+test("an e-mail with an encoded slash is still an e-mail", () => {
+  assert.equal(url("https://h.fr/x/a%2Fb%40c.fr/y"), "https://h.fr/x/{id}/y");
+});
+test("a hostile segment does not make the e-mail shape slow", () => {
+  const hostile = `a@${".".repeat(40_000)}@`;
+  const start = performance.now();
+  const masked = url(`https://h.fr/x/${hostile}/y`);
+  assert.ok(performance.now() - start < 100, "took 100 ms or more");
+  assert.equal(masked, `https://h.fr/x/${hostile}/y`);
 });
 test("headers: lower-case names, whitelist only", () => {
   assert.deepEqual(maskHeaders({ "Cache-Control": "no-store", Authorization: "Bearer x", "Set-Cookie": "sid=1", "x-user-email": "a@b.fr", "content-type": "text/html" }),
@@ -48,4 +91,7 @@ test("the header whitelist is the seven names of ADR-001 D9", () => {
 });
 test("canaries are found raw, encoded and in any case", () => {
   assert.deepEqual(findCanaries("…/salaries/Camille-Martin?e=camille.martin%40temoin.test", ["4821300977", "camille-martin", "camille.martin@temoin.test"]), [1, 2]);
+});
+test("a canary with a space is found form-encoded", () => {
+  assert.deepEqual(findCanaries("?nom=Camille+Martin&x=1", ["Camille Martin", "Jean Dupont"]), [0]);
 });

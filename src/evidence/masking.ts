@@ -6,9 +6,12 @@ const ID_SHAPES: readonly RegExp[] = [
   /^\d+$/,
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^[0-9a-f]{16,}$/i,
-  /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/,
   /^eyJ[\w-]+\.[\w-]+\.[\w-]*$/,
 ];
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// No address is longer (RFC 5321). The cap also bounds the regex, which backtracks quadratically on a hostile value.
+const MAX_EMAIL_LENGTH = 254;
+const isIdShaped = (text: string) => ID_SHAPES.some((shape) => shape.test(text)) || (text.length <= MAX_EMAIL_LENGTH && EMAIL.test(text));
 
 /** First 8 hex characters of HMAC-SHA256(key, value): the same value gives the same token within one run only. */
 export function createTokenizer(key: Buffer): (value: string) => string {
@@ -24,38 +27,39 @@ function decode(text: string): string | null {
   }
 }
 
-/** Throws on a string that URL cannot parse; the caller decides what to do with it. */
+/** Throws an Error that carries nothing of the input when it is not an http(s) URL: the message is all a caller may log. */
 export function maskUrl(raw: string, tokenize: (value: string) => string): { url: string; jetons: string[] } {
-  const parsed = new URL(raw);
+  const parsed = URL.canParse(raw) ? new URL(raw) : null;
+  if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) throw new Error("not an http(s) URL");
   const jetons: string[] = [];
-  // Built by hand: a URL object would percent-encode the braces of {id}. URL's own path and search keep percent-encoding as written.
-  const mask = (value: string) => {
-    jetons.push(tokenize(value));
+
+  // An undecodable text cannot be tested for shape, so it is hidden rather than let through.
+  const maskId = (text: string) => {
+    const decoded = decode(text);
+    if (decoded !== null && !isIdShaped(decoded)) return text;
+    jetons.push(tokenize(decoded ?? text));
+    return "{id}";
+  };
+  // A query parameter or a path parameter: the name is kept unless it is id-shaped, a non-empty value is replaced.
+  const maskPair = (pair: string) => {
+    const equals = pair.indexOf("=");
+    const name = equals === -1 ? pair : pair.slice(0, equals);
+    const value = pair.slice(name.length + 1);
+    const shownName = maskId(name);
+    if (value === "") return shownName + pair.slice(name.length);
+    jetons.push(tokenize(decode(value.replaceAll("+", " ")) ?? value));
+    return `${shownName}={v}`;
+  };
+  const maskSegment = (segment: string) => {
+    const whole = maskId(segment);
+    if (whole !== segment || !segment.includes(";")) return whole;
+    const [head = "", ...parameters] = segment.split(";");
+    return [maskId(head), ...parameters.map(maskPair)].join(";");
   };
 
-  const path = parsed.pathname
-    .split("/")
-    .map((segment) => {
-      const decoded = decode(segment);
-      // An undecodable segment cannot be tested for shape, so it is hidden rather than let through.
-      if (decoded !== null && !ID_SHAPES.some((shape) => shape.test(decoded))) return segment;
-      mask(decoded ?? segment);
-      return "{id}";
-    })
-    .join("/");
-
-  const query = parsed.search
-    .slice(1)
-    .split("&")
-    .map((pair) => {
-      const equals = pair.indexOf("=");
-      if (equals === -1 || equals === pair.length - 1) return pair;
-      const value = pair.slice(equals + 1);
-      mask(decode(value.replaceAll("+", " ")) ?? value);
-      return `${pair.slice(0, equals)}={v}`;
-    })
-    .join("&");
-
+  // Built by hand: a URL object would percent-encode the braces of {id}. URL's own path and search keep percent-encoding as written.
+  const path = parsed.pathname.split("/").map(maskSegment).join("/");
+  const query = parsed.search.slice(1).split("&").map(maskPair).join("&");
   return { url: `${parsed.protocol}//${parsed.host}${path}${parsed.search ? `?${query}` : ""}`, jetons };
 }
 
@@ -63,10 +67,11 @@ export function maskHeaders(raw: Record<string, string>): Record<string, string>
   return Object.fromEntries(Object.entries(raw).map(([name, value]) => [name.toLowerCase(), value] as const).filter(([name]) => HEADER_WHITELIST.includes(name)));
 }
 
-/** Indexes of the canaries that appear in the text, as written or percent-encoded, in any case. */
+/** Indexes of the canaries that appear in the text, as written, percent-encoded or form-encoded (space as +), in any case. */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
   const haystack = text.toLowerCase();
-  return canaries.flatMap((canary, index) =>
-    haystack.includes(canary.toLowerCase()) || haystack.includes(encodeURIComponent(canary).toLowerCase()) ? [index] : [],
-  );
+  return canaries.flatMap((canary, index) => {
+    const encoded = encodeURIComponent(canary).toLowerCase();
+    return [canary.toLowerCase(), encoded, encoded.replaceAll("%20", "+")].some((form) => haystack.includes(form)) ? [index] : [];
+  });
 }
