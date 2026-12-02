@@ -1,4 +1,5 @@
 // Registry of checks (ADR-002 D7). A TypeScript module of the tool, not data of the mapping.
+import type { CheckInput, CheckOutcome } from "../engine/types.ts";
 import type { Provenance } from "../referential/types.ts";
 
 export type CheckDefinition = {
@@ -10,5 +11,7 @@ export type CheckDefinition = {
   canEstablishConforme: boolean; // false: the check can only propose "conforme"
 };
 
+export type Check = CheckDefinition & { run(input: CheckInput): CheckOutcome };
+
 /** Empty until the first check exists. */
-export const CHECKS: readonly CheckDefinition[] = [];
+export const CHECKS: readonly Check[] = [];
