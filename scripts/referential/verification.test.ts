@@ -53,6 +53,8 @@ const HAND_EDITS: [name: string, rule: "7" | "8", edit: (ref: Referential, facts
   ["two metiers merged (1.1)", "7", (ref) => { const c = crit(ref, "1.1"); c.metiers.splice(0, 2, `${c.metiers[0]}, ${c.metiers[1]}`); }],
   ["rgesn changed", "7", (ref) => { (ref as { rgesn: string }).rgesn = "rgesn@2023"; }],
   ["poppler changed", "7", (ref) => { ref.poppler = "1.0.0"; }],
+  // The comparison in order ignores hyphens; the inclusion sees this one.
+  ["a hyphen dropped inside a word", "8", (ref) => { const p = ref.criteres.flatMap((c) => Object.values(c.sections).flat()).filter((block) => block.type === "paragraphe").find((block) => /\p{L}-\p{L}/u.test(block.texte))!; p.texte = p.texte.replace(/(\p{L})-(\p{L})/u, "$1$2"); }],
 ];
 for (const [name, rule, edit] of HAND_EDITS) {
   test(`rule ${rule} rejects: ${name}`, { skip }, () => {
@@ -63,13 +65,23 @@ for (const [name, rule, edit] of HAND_EDITS) {
   });
 }
 
-test("the committed mapping passes rules 9 to 13 and counts its 6 requirements", () => {
+test("a malformed block yields a rule error, not a crash", { skip }, () => {
+  const ref = structuredClone(committed);
+  (crit(ref, "1.1").sections.objectif[0] as { type: string }).type = "paragraph";
+  (ref.familles[0]!.introduction as unknown[]).push({ type: "liste", elements: "one string" });
+  const reports = verifySources(ref, facts!);
+  assert.equal(reports.length, 1);
+  assert.match(reports[0]!.errors.join("\n"), /1\.1: objectif\[0\]: malformed block.*"paragraph"/);
+  assert.match(reports[0]!.errors.join("\n"), /family 1: introduction\[1\]: malformed block/);
+});
+
+test("the committed mapping passes rules 9 to 13 and counts its requirements", () => {
   const ref = JSON.parse(readFileSync(PATHS.referential, "utf8"));
   const mapping = JSON.parse(readFileSync(PATHS.mapping, "utf8"));
   const { reports, coverage } = verifyMapping(mapping, ref, CHECKS);
   assert.deepEqual(reports, ["9", "10", "11", "12", "13"].map((rule) => ({ rule, errors: [] })));
-  assert.equal(coverage?.reduce((total, row) => total + row.exigences, 0), 6);
-  assert.equal(mapping.a_decouper.length, 76);
+  assert.equal(coverage?.reduce((total, row) => total + row.exigences, 0), Object.values(mapping.exigences).flat().length);
+  assert.equal(mapping.a_decouper.length + Object.keys(mapping.exigences).length, 78);
 });
 test("a malformed mapping yields a single 'mapping' report and no coverage", () => {
   const ref = JSON.parse(readFileSync(PATHS.referential, "utf8"));

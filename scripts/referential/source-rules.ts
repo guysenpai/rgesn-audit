@@ -159,6 +159,26 @@ export function checkDerivedFields(criteria: Criterion[]): string[] {
 }
 
 /**
+ * A hand edit can give a block a shape that TypeScript rules out, and the rules that read the
+ * blocks would then crash. Only blocks are checked: any other malformed field still throws.
+ */
+export function checkBlockShapes(referential: Referential): string[] {
+  const errors: string[] = [];
+  const check = (where: string, blocks: unknown[]) => blocks.forEach((block, index) => {
+    const fields = (block ?? {}) as Record<string, unknown>;
+    const texts = fields.type === "paragraphe" ? [fields.texte] : fields.type === "liste" ? fields.elements : fields.type === "tableau" ? fields.lignes : undefined;
+    if (!Array.isArray(texts) || texts.some((text) => typeof text !== "string")) {
+      errors.push(`${where}[${index}]: malformed block ${JSON.stringify(block).slice(0, 80)}`);
+    }
+  });
+  for (const criterion of referential.criteres) {
+    for (const [name, blocks] of Object.entries(criterion.sections)) check(`${criterion.id}: ${name}`, blocks);
+  }
+  for (const family of referential.familles) check(`family ${family.numero}: introduction`, family.introduction);
+  return errors;
+}
+
+/**
  * Rule 7: the produced file is cut as the reference extraction cut it. Another poppler cuts blocks
  * differently, so the cutting is counted on the file and not compared with a fresh extraction.
  */

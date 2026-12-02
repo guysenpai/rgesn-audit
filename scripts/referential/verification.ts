@@ -45,6 +45,9 @@ export function readSourceFacts(): SourceFacts {
 export function verifySources(referential: Referential, facts: SourceFacts): RuleReport[] {
   const criteria = referential.criteres;
   const sheet = facts.sheet;
+  // The rules below read the blocks: malformed ones stop at a single report, as a malformed mapping does.
+  const malformed = rules.checkBlockShapes(referential);
+  if (malformed.length > 0) return [{ rule: "7", errors: malformed }];
   return [
     {
       rule: "7",
