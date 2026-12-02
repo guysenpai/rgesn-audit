@@ -35,3 +35,36 @@ export type Referential = {
 
 // The weight is derived from the priority, never stored (ADR-002 D1, PDF p. 8).
 export const WEIGHTS: Record<Priority, number> = { Prioritaire: 1.5, "Recommandé": 1.25, "Modéré": 1 };
+
+// Shapes of docs/rgesn-mapping.json (ADR-002 D4, D5): the hand-written split of criteria into requirements.
+export type Provenance = "mesure" | "configuration" | "declaration";
+
+/** An exact substring of a fiche section, or of the title when `section` is "intitule". */
+export type Excerpt = { section: string; texte: string };
+
+export type Threshold = {
+  nom: string;
+  nature: "cite" | "declare" | "interprete";
+  citation?: Excerpt; // required when nature is "cite"
+  justification?: string; // required when nature is "interprete"
+};
+
+export type Requirement = {
+  id: string; // "<criterion>/<name>", e.g. "6.3/compression-texte"
+  citations: Excerpt[];
+  portee: Excerpt[];
+  nature: Provenance;
+  profils?: string[];
+  maille: "service" | "etape";
+  publication: boolean;
+  seuils: Threshold[];
+  checks: string[]; // "id@n"; empty while no check exists
+};
+
+export type Mapping = {
+  rgesn: "rgesn@2024";
+  mapping_rev: number;
+  retires: string[];
+  a_decouper: string[];
+  exigences: Record<string, Requirement[]>;
+};
