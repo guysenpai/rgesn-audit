@@ -207,3 +207,20 @@ test("another check's findings do not fill an iteration a measuring check missed
   const { resultat } = run(firstIterationOnly(), [stubCheck, dns], stubAnd("dns@1"));
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.couverture], ["non_evalue", null, { cellules_critiques: 2, couvertes: 0 }]);
 });
+test("a conforme carries the weakest provenance retained on the critical cells", () => {
+  const s = makeSet(); s.releve("reseau", "ok", A); s.requete(A); // b has no relevé: only the configuration check speaks there
+  const { resultat } = run(s.build(), [stubCheck, configurationCheck("conforme")], stubAnd("reglage@1"));
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance], ["evalue", "conforme", "configuration"]);
+});
+test("an instabilite opposes findings of the retained finding's provenance only", () => {
+  const { resultat } = run(firstIterationOnly(), [stubCheck, configurationCheck("non_conforme")], stubAnd("reglage@1"));
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.contradictions], ["evalue", "non_conforme", "configuration", []]);
+});
+test("service evidence without a profile is handed to the check of every profile", () => {
+  const seen: string[][] = [];
+  const spy: Check = { ...stubCheck, reads: ["reseau.requete", "declaration.reponse"], run: (input) => { seen.push(input.preuves.map((p) => `${p.type}/${p.coord.profil}`)); return stubCheck.run(input); } };
+  const s = makeSet(); s.relevesOk(); s.releve("declaration", "ok"); s.requete(A);
+  s.declaration("declaration.reponse", { exigence: "9.1/stub" }, "2027-01-01");
+  run(s.build(), [spy]);
+  assert.deepEqual(seen[0]!.sort(), ["declaration.reponse/null", "reseau.requete/chromium-froid"]);
+});
