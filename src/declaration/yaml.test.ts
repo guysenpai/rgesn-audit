@@ -188,3 +188,31 @@ test("a list key left empty is not a list, and a parser error without a position
   assert.equal(erreurs.length, 1);
   assert.match(erreurs[0]!, /^invalid YAML: Unresolved alias/);
 });
+
+// Fix round 1.
+test("a value that is blank once trimmed is refused like an empty one, and a value that is not is kept as written", () => {
+  for (const blank of ['" "', '"   "', '"\\t"', '"\\u00a0"']) {
+    assert.deepEqual(parse(entry({ par: blank })).erreurs, ['reponses[0] (1.3/contact-publie): field "par": expected a non-empty string'], blank);
+    assert.deepEqual(parse(entry({ justification: blank })).erreurs, ['reponses[0] (1.3/contact-publie): field "justification": expected a non-empty string'], blank);
+  }
+  assert.match(parse(entry({ publication: '" "' })).erreurs.join(), /field "publication": expected a non-empty string/);
+  assert.deepEqual(parse(entry({ exigence: '"  "' })).erreurs, ['reponses[0]: field "exigence": expected a non-empty string']);
+  assert.equal(parse(entry({ justification: '"  Contact publié. "' })).preuves[0]!.charge.justification, "  Contact publié. ");
+});
+
+test("an unknown tag is an error of the file, and nothing is printed", async () => {
+  const printed: Error[] = [];
+  const remember = (warning: Error) => printed.push(warning);
+  process.on("warning", remember);
+  try {
+    const { preuves, erreurs } = parseDeclarations("version: 1\nreponses:\n  - par: !foo y\n", mapping);
+    assert.equal(erreurs.length, 1);
+    assert.match(erreurs[0]!, /^invalid YAML at line 3, column 10: Unresolved tag: !foo$/);
+    assert.deepEqual(preuves, []);
+    assert.equal(parse(entry({ par: "!foo y" })).erreurs.length, 1);
+    await new Promise((resolve) => setImmediate(resolve)); // process.emitWarning delivers on a later tick
+    assert.deepEqual(printed.map((warning) => warning.message), []);
+  } finally {
+    process.off("warning", remember);
+  }
+});
