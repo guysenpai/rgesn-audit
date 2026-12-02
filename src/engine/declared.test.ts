@@ -6,7 +6,7 @@ import type { EvidenceSet } from "../evidence/records.ts";
 import type { Requirement } from "../referential/types.ts";
 import { makeSet, requirement, stubCheck } from "../testing/sets.ts";
 import { evaluateRequirement } from "./requirement.ts";
-import type { Finding } from "./types.ts";
+import type { Finding, Issue } from "./types.ts";
 
 const MEASURED = requirement("9.1/stub", { nature: "mesure", maille: "etape", checks: ["stub@1"] });
 const DECLARED = requirement("9.2/declare", { nature: "declaration", maille: "service" });
@@ -117,7 +117,7 @@ test("each answer is a finding of declaration@1 over the whole service, with a r
     ["conforme", "etabli", [], null],
     ["non_conforme", "etabli", [], { modele: "declaration" }],
     ["conforme", "propose", [{ code: "declaration_echue", sujet: null }], { modele: "declaration" }]]);
-  assert.deepEqual(resultat.contradictions, [{ nature: "instabilite", cellule: { profil: null, parcours: null, etape: null }, retenu: of(ko.id).id, ecarte: of(ok.id).id }]);
+  assert.deepEqual(resultat.contradictions, []); // two answers that disagree: an instabilite is between measures only
 });
 test("an expired answer below the attainable level is no proposal: it neither fills a measurement gap nor changes a measured proposal", () => {
   const s = makeSet(); s.declaration("declaration.reponse", { exigence: "9.1/stub", decision: "non_conforme" }, "2026-12-01");
@@ -275,4 +275,10 @@ test("a proposal does not cover a cell where a cited check never ran, even confi
   s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: STUB_FINGERPRINT }, "2027-01-01");
   const { resultat } = runWith([stubCheck, dns], both, s.build());
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
+});
+test("two configuration findings that disagree are no contradiction", () => {
+  const configured = (id: string, issue: Issue): Check => ({ ...stubCheck, id, provenance: "configuration", reads: [], run: () => ({ issue, force: "etabli", preuves: [], motifs: [] }) });
+  const both = requirement("9.1/reglage", { nature: "configuration", maille: "etape", checks: ["reglage@1", "autre@1"] });
+  const { resultat } = runWith([configured("reglage@1", "non_conforme"), configured("autre@1", "conforme")], both, makeSet().build());
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.contradictions], ["evalue", "non_conforme", "configuration", []]);
 });

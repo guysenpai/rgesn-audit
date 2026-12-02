@@ -178,11 +178,16 @@ const placeOfFinding = (finding: Finding): Contradiction["cellule"] => (finding.
   ? { profil: finding.profil, parcours: finding.perimetre.parcours, etape: finding.perimetre.etape }
   : { profil: finding.profil, parcours: null, etape: null });
 
-// Every established finding of the cell whose issue opposes the retained one, those below the level included.
+/**
+ * Every established finding of the cell whose issue opposes the retained one, those below the level included: across
+ * provenances an inter_provenance, between two measures an instabilite. Two declarations or two configuration findings
+ * that disagree are no contradiction.
+ */
 function cellContradictions({ cell, retained }: CellOutcome, findings: readonly Finding[]): Contradiction[] {
   if (retained === undefined) return [];
   return findings
     .filter((finding) => finding.force === "etabli" && coversCell(finding, cell) && finding.issue === OPPOSED[retained.issue])
+    .filter((finding) => finding.provenance !== retained.provenance || finding.provenance === "mesure")
     .map((finding) => ({ nature: finding.provenance === retained.provenance ? "instabilite" : "inter_provenance", cellule: placeOf(cell), retenu: retained.id, ecarte: finding.id }));
 }
 
