@@ -232,3 +232,9 @@ test("a service-level relevé without a profile counts for every profile", () =>
   const unprofiled = jeu.releves.map((r) => (r.perimetre.niveau === "service" ? { ...r, coord: { ...r.coord, profil: null } } : r));
   assert.deepEqual([run({ ...jeu, releves: unprofiled }, [reader]).resultat.etat, calls], ["evalue", 3]);
 });
+test("a measuring check must read something; a configuration check may read nothing", () => {
+  const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B);
+  const jeu = s.build();
+  assert.throws(() => run(jeu, [{ ...stubCheck, reads: [] }]), /stub@1.*mesure.*read/);
+  assert.doesNotThrow(() => run(jeu, [configurationCheck("conforme")], requirement("9.1/reglage", { nature: "configuration", maille: "etape", checks: ["reglage@1"] })));
+});

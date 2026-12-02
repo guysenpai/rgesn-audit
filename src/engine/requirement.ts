@@ -73,6 +73,8 @@ function checksOf(requirement: Requirement, given: readonly Check[]): Check[] {
   return requirement.checks.map((id) => {
     const check = given.find((candidate) => candidate.id === id);
     if (check === undefined) throw new Error(`${requirement.id}: check ${id} is not among the checks given`);
+    // With nothing to read, no relevé vouches for it: it would be called on every cell with no collection behind it.
+    if (check.provenance === "mesure" && check.reads.length === 0) throw new Error(`${check.id}: a check of provenance mesure must read at least one evidence type`);
     return check;
   });
 }
