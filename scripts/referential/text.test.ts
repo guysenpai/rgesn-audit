@@ -25,3 +25,6 @@ test("joinLines adds no space after a line-end hyphen", () => {
 test("compareIds follows the official numbering", () => {
   assert.deepEqual(["2.1", "1.10", "1.9"].sort(compareIds), ["1.9", "1.10", "2.1"]);
 });
+test("joinLines keeps the space after a dash that stands alone at a line end", () => {
+  assert.equal(joinLines(["(Dossier législatif en version repliée) -", "   Assemblée nationale"]), "(Dossier législatif en version repliée) - Assemblée nationale");
+});
