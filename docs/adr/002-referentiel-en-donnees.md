@@ -84,7 +84,7 @@ Vocabulaire. Deux notions portent le mot « déclaration » et ne doivent pas ê
 - Un fichier produit et versionné se relit en PR. Il retire aussi poppler des dépendances de l'outil.
 - Comme on ne fait que retirer, une citation trouvée dans le texte extrait se trouve aussi dans le PDF, aux blancs près.
 
-**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 devrait le tolérer, puisqu'elle vérifie une inclusion ; c'est à tester. On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
+**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 le tolère, puisqu'elle vérifie une inclusion : elle passe avec poppler 22.12.0 et 24.02.0 (essais du 2026-12-02). On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
 
 **Écarté.**
 - Extraire à la volée dans l'outil : dépendance système lourde, et un résultat qui varierait selon l'environnement.
@@ -274,7 +274,7 @@ Cette lecture est un seuil `interprete` : le rapport et la déclaration signalen
 **Dans la CI de Constat, à chaque PR :**
 
 7. Le script relit le tableur, sans poppler. La priorité et la difficulté de chaque critère de `rgesn-2024.json` sont celles du tableur. Les règles 2, 5 et 6 sont rejouées sur le fichier produit. Une retouche des priorités changerait les pondérations du score : elle ne doit pas passer.
-8. Le script ré-extrait le PDF avec le poppler de la CI, et chaque bloc de `rgesn-2024.json` doit se retrouver dans le texte normalisé de sa fiche. Cette inclusion détecte toute retouche à la main du texte. Elle devrait aussi tolérer un découpage en lignes différent d'une version de poppler à l'autre, mais ce n'est pas vérifié : seule la version 26.10.0 a été essayée. C'est une hypothèse à tester au plan. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
+8. Le script ré-extrait le PDF avec le poppler de la CI, et chaque bloc de `rgesn-2024.json` doit se retrouver dans le texte normalisé de sa fiche. Cette inclusion détecte toute retouche à la main du texte. Elle tolère aussi d'autres versions de poppler : le contrôle passe avec les versions 22.12.0 (Debian 12) et 24.02.0 (Ubuntu 24.04, celle de la CI), essayées le 2026-12-02. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
 9. Chaque citation, de condition, de portée ou de seuil, se trouve mot pour mot dans la section qu'elle désigne.
 10. Chaque critère hors `a_decouper` a au moins une exigence, et chaque exigence au moins une citation de condition.
 11. Chaque critère de la note 7 hors `a_decouper` a au moins une exigence avec `publication` à vrai, sauf 3.5 (Points ouverts).
