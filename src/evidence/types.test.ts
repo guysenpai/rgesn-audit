@@ -1,0 +1,155 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { covers } from "./records.ts";
+import { defineType, EVIDENCE_TYPES, prepare } from "./types.ts";
+
+const tokenize = () => "t";
+const step = { niveau: "etape", parcours: "p", etape: "a" } as const;
+const coord = { profil: "chromium-froid", passe: "mesure", iteration: 1, seq: 1 } as const;
+const requete = { methode: "GET", url: "https://app.test/salaries/4821300977?email=a%40b.fr", type_ressource: "Fetch", statut: 200, protocole: "h2",
+  type_mime: "application/json", encodage: null, origine: "reseau", octets_transferes: 412338, octets_decodes: 412017,
+  entetes: { "Cache-Control": "no-store", Cookie: "sid=1" } };
+
+test("a request is masked and scoped to its resource", () => {
+  const { perimetre, charge } = prepare({ type: "reseau.requete", coord, perimetre: step, charge: requete }, tokenize);
+  assert.deepEqual(perimetre, { ...step, niveau: "ressource", ressource: "GET https://app.test/salaries/{id}?email={v}" });
+  assert.equal(charge.url, "https://app.test/salaries/{id}?email={v}");
+  assert.deepEqual(charge.url_jetons, ["t", "t"]);
+  assert.deepEqual(charge.entetes, { "cache-control": "no-store" });
+});
+test("errors name the type and the field, never the value", () => {
+  const bad = (charge: object, pattern: RegExp) => assert.throws(() => prepare({ type: "reseau.requete", coord, perimetre: step, charge: { ...requete, ...charge } }, tokenize), pattern);
+  bad({ statut: 200.5 }, /reseau\.requete.*statut/);
+  bad({ methode: "TRACE" }, /reseau\.requete.*methode/);
+  bad({ corps: "secret-body" }, /reseau\.requete.*corps/);
+  assert.throws(() => prepare({ type: "reseau.requete", coord, perimetre: step, charge: { ...requete, type_mime: "secret value" } }, tokenize), (error: Error) => !error.message.includes("secret value"));
+  assert.throws(() => prepare({ type: "x.y", coord, perimetre: step, charge: {} }, tokenize), /unknown evidence type "x\.y"/);
+  assert.throws(() => prepare({ type: "hote.dns", coord, perimetre: step, charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } }, tokenize), /hote\.dns.*service/);
+});
+test("a type cannot leave a string field without a class", () => {
+  const base = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
+  assert.throws(() => defineType({ ...base, champs: { libre: { classe: "enum" } } }), /libre/);
+  assert.throws(() => defineType({ ...base, champs: { note: { classe: "texte_libre" } } }), /texte_libre/);
+});
+test("the slice has five types", () => {
+  assert.deepEqual(Object.keys(EVIDENCE_TYPES).sort(), ["declaration.confirmation", "declaration.reponse", "hote.dns", "hote.tls", "reseau.requete"]);
+});
+test("scopes nest", () => {
+  const resource = { ...step, niveau: "ressource", ressource: "GET x" } as const;
+  assert.ok(covers({ niveau: "service" }, resource) && covers(step, resource) && covers({ niveau: "parcours", parcours: "p" }, step));
+  assert.ok(!covers(resource, step) && !covers({ niveau: "etape", parcours: "p", etape: "b" }, resource));
+});
+
+// Beyond the brief.
+const service = { niveau: "service" } as const;
+const dns = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 };
+const reponse = { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" };
+const confirmation = { ...reponse, decision: "na", proposition: `sha256:${"a".repeat(64)}` };
+const request = (charge: object, perimetre: typeof step | typeof service = step) =>
+  prepare({ type: "reseau.requete", coord, perimetre, charge: { ...requete, ...charge } }, tokenize);
+const dnsRecord = (charge: object) => prepare({ type: "hote.dns", coord, perimetre: service, charge: { ...dns, ...charge } }, tokenize);
+const declaration = (type: string, charge: Record<string, unknown>) => prepare({ type, coord, perimetre: service, charge }, tokenize);
+
+test("the charge is a new object holding only the declared fields, url_jetons included", () => {
+  const raw = { type: "reseau.requete", coord, perimetre: step, charge: requete };
+  const { charge } = prepare(raw, tokenize);
+  assert.notEqual(charge, requete);
+  assert.deepEqual(charge, { methode: "GET", url: "https://app.test/salaries/{id}?email={v}", url_jetons: ["t", "t"], type_ressource: "Fetch", statut: 200,
+    protocole: "h2", type_mime: "application/json", encodage: null, origine: "reseau", octets_transferes: 412338, octets_decodes: 412017, entetes: { "cache-control": "no-store" } });
+  assert.equal(requete.url, "https://app.test/salaries/4821300977?email=a%40b.fr");
+});
+test("an error reads <type>: field \"<name>\" <reason>", () => {
+  assert.throws(() => request({ statut: 200.5 }), { message: 'reseau.requete: field "statut" is outside its class (entier)' });
+  assert.throws(() => request({ corps: "secret-body" }), { message: 'reseau.requete: field "corps" is not declared' });
+  assert.throws(() => request({ statut: undefined }), { message: 'reseau.requete: field "statut" is missing' });
+  assert.throws(() => request({ statut: null }), { message: 'reseau.requete: field "statut" is outside its class (entier)' });
+});
+test("an optional field may be absent or undefined, and then is not in the charge", () => {
+  for (const charge of [reponse, { ...reponse, publication: undefined }]) assert.deepEqual(declaration("declaration.reponse", charge).charge, reponse);
+  assert.equal(declaration("declaration.reponse", { ...reponse, publication: "https://x.test/p" }).charge.publication, "https://x.test/p");
+  assert.throws(() => declaration("declaration.reponse", { ...reponse, justification: undefined }), { message: 'declaration.reponse: field "justification" is missing' });
+});
+test("a name of Object.prototype is neither a known type nor a declared field", () => {
+  assert.throws(() => prepare({ type: "constructor", coord, perimetre: step, charge: {} }, tokenize), /unknown evidence type "constructor"/);
+  assert.throws(() => request({ toString: 1 }), { message: 'reseau.requete: field "toString" is not declared' });
+  assert.throws(() => request(JSON.parse('{"__proto__": 1}')), { message: 'reseau.requete: field "__proto__" is not declared' });
+});
+test("a collector cannot supply the tokens of a url", () => {
+  assert.throws(() => request({ url_jetons: ["t"] }), { message: 'reseau.requete: field "url_jetons" is outside its class (jetons)' });
+  assert.deepEqual(request({ url_jetons: undefined }).charge.url_jetons, ["t", "t"]);
+});
+test("a url that is not http(s) is refused by prepare itself, naming nothing of the value", () => {
+  for (const url of ["data:text/plain,secret", "not a url secret"]) {
+    assert.throws(() => request({ url }), (error: Error) => error.message === 'reseau.requete: field "url" is not an http(s) URL' && error.cause === undefined);
+  }
+  assert.throws(() => request({ url: 5 }), { message: 'reseau.requete: field "url" is outside its class (url)' });
+  assert.throws(() => prepare({ type: "reseau.requete", coord, perimetre: step, charge: requete }, () => { throw new RangeError("boom"); }), RangeError);
+});
+test("a host is lower-cased and must look like a host or a bracketed IPv6 literal", () => {
+  assert.equal(dnsRecord({ hote: "App.Test" }).charge.hote, "app.test");
+  assert.equal(dnsRecord({ hote: "[::1]" }).charge.hote, "[::1]");
+  for (const hote of ["app.test/x", "a b", "app.test:443", "[::1", 5]) assert.throws(() => dnsRecord({ hote }), { message: 'hote.dns: field "hote" is outside its class (hote)' });
+});
+test("headers must be a plain object of strings and go through the whitelist", () => {
+  for (const entetes of [["no-store"], "no-store", new Map(), { "cache-control": 5 }]) assert.throws(() => request({ entetes }), { message: 'reseau.requete: field "entetes" is outside its class (entetes)' });
+  assert.deepEqual(request({ entetes: {} }).charge.entetes, {});
+});
+test("integers, booleans and free text refuse any other kind of value", () => {
+  assert.throws(() => request({ octets_decodes: 2 ** 53 }), /octets_decodes/);
+  assert.throws(() => request({ statut: "200" }), /statut/);
+  assert.throws(() => dnsRecord({ litteral: "false" }), /litteral/);
+  assert.throws(() => declaration("declaration.reponse", { ...reponse, par: 5 }), /"par"/);
+  assert.equal(declaration("declaration.reponse", { ...reponse, justification: "" }).charge.justification, "");
+});
+test("an enum with a pattern accepts what the pattern matches", () => {
+  assert.throws(() => declaration("declaration.reponse", { ...reponse, exigence: "no requirement" }), /"exigence"/);
+  assert.throws(() => declaration("declaration.reponse", { ...reponse, le: "2026-1-2" }), /"le"/);
+  assert.throws(() => declaration("declaration.confirmation", { ...confirmation, proposition: "sha256:xyz" }), /"proposition"/);
+  assert.throws(() => request({ type_mime: "text" }), /type_mime/);
+  assert.throws(() => request({ encodage: "gzip;q=1" }), /encodage/);
+});
+test("na is a confirmation, not an answer", () => {
+  assert.throws(() => declaration("declaration.reponse", { ...reponse, decision: "na" }), /"decision"/);
+  assert.equal(declaration("declaration.confirmation", confirmation).charge.decision, "na");
+  assert.throws(() => declaration("declaration.confirmation", { ...confirmation, publication: "x" }), { message: 'declaration.confirmation: field "publication" is not declared' });
+});
+test("TLS names its protocol", () => {
+  const tls = { hote: "app.test", port: 443, protocole: "TLSv1.3" };
+  assert.deepEqual(prepare({ type: "hote.tls", coord, perimetre: service, charge: tls }, tokenize), { perimetre: service, charge: tls });
+  assert.throws(() => prepare({ type: "hote.tls", coord, perimetre: service, charge: { ...tls, protocole: "TLSv1.1" } }, tokenize), /protocole/);
+});
+test("a service type gets a service scope and returns a new one; a resource type needs a step", () => {
+  const { perimetre } = dnsRecord({});
+  assert.deepEqual(perimetre, { niveau: "service" });
+  assert.notEqual(perimetre, service);
+  assert.throws(() => request({}, service), { message: "reseau.requete: expected a step scope" });
+});
+test("the five types are as the table of the slice says", () => {
+  const row = (name: string) => {
+    const type = EVIDENCE_TYPES[name];
+    return type && [type.provenance, `${type.collecteur}@${type.version}`, type.niveau, type.identite, type.diffusion];
+  };
+  assert.deepEqual(row("reseau.requete"), ["mesure", "reseau@1", "ressource", ["methode", "url"], "exportable"]);
+  assert.deepEqual(row("hote.dns"), ["mesure", "hote@1", "service", ["hote"], "exportable"]);
+  assert.deepEqual(row("hote.tls"), ["mesure", "hote@1", "service", ["hote", "port"], "exportable"]);
+  assert.deepEqual(row("declaration.reponse"), ["declaration", "declaration@1", "service", ["exigence"], "exportable"]);
+  assert.deepEqual(row("declaration.confirmation"), ["declaration", "declaration@1", "service", ["exigence"], "exportable"]);
+  for (const type of Object.values(EVIDENCE_TYPES)) for (const name of type.identite) assert.ok(name in type.champs, `${type.type}: identity names ${name}`);
+});
+test("defineType refuses what prepare could not honour", () => {
+  const base = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
+  assert.throws(() => defineType({ ...base, niveau: "ressource", champs: {} }), /ressource/);
+  assert.throws(() => defineType({ ...base, champs: { adresse: { classe: "url" } } }), /adresse_jetons/);
+  assert.throws(() => defineType({ ...base, champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "entier" } } }), /adresse_jetons/);
+  const accepted = { ...base, provenance: "declaration", niveau: "ressource", ressource: () => "r",
+    champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "jetons" }, note: { classe: "texte_libre" }, kind: { classe: "enum", valeurs: ["a"] } } } as const;
+  assert.equal(defineType(accepted), accepted);
+});
+test("a scope covers itself, and never one of another parcours or etape", () => {
+  const resource = { ...step, niveau: "ressource", ressource: "GET x" } as const;
+  for (const scope of [service, { niveau: "parcours", parcours: "p" }, step, resource] as const) assert.ok(covers(scope, scope));
+  const elsewhere = { niveau: "etape", parcours: "q", etape: "a" } as const;
+  assert.ok(!covers(elsewhere, step) && !covers(step, elsewhere));
+  assert.ok(!covers({ niveau: "parcours", parcours: "q" }, step) && !covers(elsewhere, resource));
+  assert.ok(!covers({ niveau: "parcours", parcours: "p" }, service) && !covers(step, { niveau: "parcours", parcours: "p" }));
+});

@@ -1,0 +1,158 @@
+import { REQUIREMENT_ID } from "../referential/mapping.ts";
+import type { Provenance } from "../referential/types.ts";
+import { isPlainObject } from "./canonical.ts";
+import { maskHeaders, maskUrl } from "./masking.ts";
+import type { RawEvidence, Scope } from "./records.ts";
+
+export type FieldClass = "enum" | "hote" | "url" | "entetes" | "texte_libre" | "entier" | "booleen" | "jetons";
+export type FieldSpec = { classe: FieldClass; valeurs?: readonly string[]; motif?: RegExp; nullable?: boolean; optionnel?: boolean };
+export type EvidenceType = {
+  type: string; provenance: Provenance; collecteur: string; version: number; niveau: "service" | "ressource";
+  diffusion: "exportable"; champs: Record<string, FieldSpec>; identite: readonly string[];
+  ressource?: (charge: Record<string, unknown>) => string; // required when niveau is "ressource"
+};
+
+const quoted = JSON.stringify;
+
+/** Refuses a type that would let a free string, a url without its tokens or a resource without a name into the evidence. */
+export function defineType(spec: EvidenceType): EvidenceType {
+  const refuse = (reason: string) => new Error(`${spec.type}: ${reason}`);
+  for (const [name, field] of Object.entries(spec.champs)) {
+    if (field.classe === "enum" && field.valeurs === undefined && field.motif === undefined) throw refuse(`field ${quoted(name)} is an enum with neither valeurs nor motif`);
+    if (field.classe === "texte_libre" && spec.provenance !== "declaration") throw refuse(`field ${quoted(name)} is texte_libre, which only a declaration may carry`);
+    if (field.classe === "url" && spec.champs[`${name}_jetons`]?.classe !== "jetons") throw refuse(`field ${quoted(name)} is a url, so ${quoted(`${name}_jetons`)} must be a jetons field`);
+  }
+  if (spec.niveau === "ressource" && spec.ressource === undefined) throw refuse("a type of niveau ressource needs a ressource function");
+  return spec;
+}
+
+const entier: FieldSpec = { classe: "entier" };
+const booleen: FieldSpec = { classe: "booleen" };
+const hote: FieldSpec = { classe: "hote" };
+const texte: FieldSpec = { classe: "texte_libre" };
+const exigence: FieldSpec = { classe: "enum", motif: REQUIREMENT_ID };
+const le: FieldSpec = { classe: "enum", motif: /^\d{4}-\d{2}-\d{2}$/ };
+
+const reseauRequete = defineType({
+  type: "reseau.requete", provenance: "mesure", collecteur: "reseau", version: 1, niveau: "ressource", diffusion: "exportable",
+  identite: ["methode", "url"],
+  ressource: (charge) => `${charge.methode} ${charge.url}`,
+  champs: {
+    methode: { classe: "enum", valeurs: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] },
+    url: { classe: "url" },
+    url_jetons: { classe: "jetons" },
+    type_ressource: { classe: "enum", valeurs: ["Document", "Stylesheet", "Image", "Media", "Font", "Script", "TextTrack", "XHR", "Fetch", "Prefetch", "EventSource",
+      "WebSocket", "Manifest", "SignedExchange", "Ping", "CSPViolationReport", "Preflight", "FedCM", "Other"] },
+    statut: entier,
+    protocole: { classe: "enum", motif: /^[a-z0-9.\/+-]+$/ },
+    type_mime: { classe: "enum", motif: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/, nullable: true },
+    encodage: { classe: "enum", motif: /^[a-z0-9, -]+$/, nullable: true },
+    origine: { classe: "enum", valeurs: ["reseau", "revalidation", "cache"] },
+    octets_transferes: entier,
+    octets_decodes: entier,
+    entetes: { classe: "entetes" },
+  },
+});
+
+const hoteDns = defineType({
+  type: "hote.dns", provenance: "mesure", collecteur: "hote", version: 1, niveau: "service", diffusion: "exportable",
+  identite: ["hote"],
+  champs: { hote, litteral: booleen, adresses_ipv4: entier, adresses_ipv6: entier },
+});
+
+const hoteTls = defineType({
+  type: "hote.tls", provenance: "mesure", collecteur: "hote", version: 1, niveau: "service", diffusion: "exportable",
+  identite: ["hote", "port"],
+  champs: { hote, port: entier, protocole: { classe: "enum", valeurs: ["TLSv1.2", "TLSv1.3"] } },
+});
+
+const declarationReponse = defineType({
+  type: "declaration.reponse", provenance: "declaration", collecteur: "declaration", version: 1, niveau: "service", diffusion: "exportable",
+  identite: ["exigence"],
+  champs: {
+    exigence, decision: { classe: "enum", valeurs: ["conforme", "non_conforme"] },
+    justification: texte, par: texte, publication: { classe: "texte_libre", optionnel: true }, le,
+  },
+});
+
+const declarationConfirmation = defineType({
+  type: "declaration.confirmation", provenance: "declaration", collecteur: "declaration", version: 1, niveau: "service", diffusion: "exportable",
+  identite: ["exigence"],
+  champs: {
+    exigence, decision: { classe: "enum", valeurs: ["conforme", "non_conforme", "na"] },
+    justification: texte, par: texte, le, proposition: { classe: "enum", motif: /^sha256:[0-9a-f]{64}$/ },
+  },
+});
+
+export const EVIDENCE_TYPES: Readonly<Record<string, EvidenceType>> = Object.fromEntries(
+  [reseauRequete, hoteDns, hoteTls, declarationReponse, declarationConfirmation].map((type) => [type.type, type]),
+);
+
+const HOSTNAME = /^[a-z0-9.-]+$/;
+const IPV6_LITERAL = /^\[[0-9a-f:.]+\]$/;
+
+// Each class returns the value to store, or undefined when the value is outside the class (no stored value is undefined).
+const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, field: FieldSpec) => unknown> = {
+  enum: (value, { valeurs, motif }) => (typeof value === "string" && (valeurs?.includes(value) || motif?.test(value)) ? value : undefined),
+  hote: (value) => {
+    const lowered = typeof value === "string" ? value.toLowerCase() : "";
+    return HOSTNAME.test(lowered) || IPV6_LITERAL.test(lowered) ? lowered : undefined;
+  },
+  entetes: (value) => {
+    if (!isPlainObject(value)) return undefined;
+    const strings = Object.entries(value).flatMap(([name, header]) => (typeof header === "string" ? [[name, header] as const] : []));
+    return strings.length === Object.keys(value).length ? maskHeaders(Object.fromEntries(strings)) : undefined;
+  },
+  texte_libre: (value) => (typeof value === "string" ? value : undefined),
+  entier: (value) => (Number.isSafeInteger(value) ? value : undefined),
+  booleen: (value) => (typeof value === "boolean" ? value : undefined),
+};
+
+const refuseField = (type: string, field: string, reason: string) => new Error(`${type}: field ${quoted(field)} ${reason}`);
+const outsideClass = (type: string, field: string, classe: FieldClass) => refuseField(type, field, `is outside its class (${classe})`);
+
+// maskUrl's refusal is rethrown as ours: its error carries nothing, and ours names the type and the field.
+function maskUrlField(type: string, field: string, value: unknown, tokenize: (value: string) => string) {
+  if (typeof value !== "string") throw outsideClass(type, field, "url");
+  try {
+    return maskUrl(value, tokenize);
+  } catch (error) {
+    if (error instanceof Error && error.message === "not an http(s) URL") throw refuseField(type, field, "is not an http(s) URL");
+    throw error;
+  }
+}
+
+function prepareField(type: string, name: string, field: FieldSpec, value: unknown, tokenize: (value: string) => string): [string, unknown][] {
+  if (field.classe === "jetons") {
+    if (value !== undefined) throw outsideClass(type, name, field.classe);
+    return []; // written together with its url
+  }
+  if (value === undefined) {
+    if (field.optionnel) return [];
+    throw refuseField(type, name, "is missing");
+  }
+  if (value === null && field.nullable) return [[name, null]];
+  if (field.classe === "url") {
+    const masked = maskUrlField(type, name, value, tokenize);
+    return [[name, masked.url], [`${name}_jetons`, masked.jetons]];
+  }
+  const accepted = ACCEPT[field.classe](value, field);
+  if (accepted === undefined) throw outsideClass(type, name, field.classe);
+  return [[name, accepted]];
+}
+
+/** Validates a raw record against its type, then masks it: the scope and the charge that the kernel may write. */
+export function prepare(raw: RawEvidence, tokenize: (value: string) => string): { perimetre: Scope; charge: Record<string, unknown> } {
+  const type = Object.hasOwn(EVIDENCE_TYPES, raw.type) ? EVIDENCE_TYPES[raw.type] : undefined;
+  if (type === undefined) throw new Error(`unknown evidence type ${quoted(raw.type)}`);
+  const scope = raw.perimetre;
+  if (type.niveau === "service" && scope.niveau !== "service") throw new Error(`${type.type}: expected a service scope`);
+  if (type.niveau === "ressource" && scope.niveau !== "etape") throw new Error(`${type.type}: expected a step scope`);
+
+  for (const name of Object.keys(raw.charge)) if (!Object.hasOwn(type.champs, name)) throw refuseField(type.type, name, "is not declared");
+  const charge = Object.fromEntries(Object.entries(type.champs).flatMap(([name, field]) => prepareField(type.type, name, field, raw.charge[name], tokenize)));
+
+  if (scope.niveau === "service") return { perimetre: { niveau: "service" }, charge };
+  if (type.ressource === undefined) throw new Error(`${type.type}: no ressource function`);
+  return { perimetre: { niveau: "ressource", parcours: scope.parcours, etape: scope.etape, ressource: type.ressource(charge) }, charge };
+}

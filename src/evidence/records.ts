@@ -1,0 +1,70 @@
+import type { Provenance } from "../referential/types.ts";
+import type { Id } from "./canonical.ts";
+
+export const SCHEMA = "evidence/v1";
+export const REFERENCE_PROFILE = "chromium-froid";
+export const WARM_PROFILE = "chromium-chaud";
+
+export type Scope =
+  | { niveau: "service" }
+  | { niveau: "parcours"; parcours: string }
+  | { niveau: "etape"; parcours: string; etape: string }
+  | { niveau: "ressource"; parcours: string; etape: string; ressource: string };
+
+// A scope is a path (parcours, etape, ressource) and its niveau is the length of that path.
+const path = (scope: Scope): string[] => {
+  switch (scope.niveau) {
+    case "service": return [];
+    case "parcours": return [scope.parcours];
+    case "etape": return [scope.parcours, scope.etape];
+    case "ressource": return [scope.parcours, scope.etape, scope.ressource];
+  }
+};
+
+/** service ⊇ parcours ⊇ etape ⊇ ressource, along the same path; a scope covers itself. */
+export function covers(outer: Scope, inner: Scope): boolean {
+  const innerPath = path(inner);
+  // An outer scope deeper than the inner one meets undefined, which no part equals.
+  return path(outer).every((part, index) => part === innerPath[index]);
+}
+
+export type Coord = { profil: string | null; passe: "mesure" | null; iteration: number | null; seq: number };
+
+export type Plan = {
+  schema: typeof SCHEMA; id: Id;
+  profils: { nom: string; navigateur: string; session: "froide" | "chaude" }[];
+  parcours: { id: string; critique: boolean; etapes: { id: string; definition: Id }[] }[];
+  iterations: number;
+};
+
+export type Configuration = { hotes_controles: string[]; canaris: number }; // canaris: how many, never their values
+
+export type Context = {
+  schema: typeof SCHEMA; id: Id; plan: Id; debut: string; // UTC ISO timestamp
+  ancrage: { commit: string | null };
+  outil: string; collecteurs: Record<string, number>;
+  navigateur: { nom: string; version: string } | null;
+  environnement: { plateforme: string; arch: string; node: string };
+  configuration: Configuration;
+};
+
+export type Releve = {
+  schema: typeof SCHEMA; id: Id; contexte: Id; collecteur: string; version: number;
+  coord: { profil: string | null; passe: "mesure" | null; iteration: number | null };
+  perimetre: Extract<Scope, { niveau: "service" | "etape" }>;
+  statut: "ok" | "echec" | "ignore"; preuves: number; ignorees: number;
+};
+
+export type Evidence = {
+  schema: typeof SCHEMA; id: Id; type: string; provenance: Provenance; contexte: Id; coord: Coord; perimetre: Scope;
+  methode: { collecteur: string; version: number }; observe_le: string; validite?: { expire_le: string };
+  diffusion: "exportable" | "interne"; charge: Record<string, unknown>;
+};
+
+export type EvidenceSet = { id: Id; plan: Plan; contextes: Context[]; releves: Releve[]; preuves: Evidence[] };
+
+/** What a collector hands to the kernel: nothing here is masked yet. */
+export type RawEvidence = {
+  type: string; coord: Coord; perimetre: Extract<Scope, { niveau: "service" | "etape" }>;
+  charge: Record<string, unknown>; validite?: { expire_le: string };
+};

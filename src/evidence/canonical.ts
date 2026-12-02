@@ -5,7 +5,7 @@ export type Id = string;
 
 const refuse = (path: string, reason: string) => new TypeError(`${path || "(root)"}: ${reason}`);
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== "object" || value === null) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
