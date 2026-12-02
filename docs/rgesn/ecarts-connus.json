@@ -1,0 +1,11 @@
+{
+  "cibles": [
+    { "id": "2.5", "fiche": "N/A si le service numérique ne propose pas d’interface utilisateur sur écran", "tableur": "N/A si le service numérique ne propose d’interface utilisateur sur écran" },
+    { "id": "4.1", "fiche": "Applicables à tous les services", "tableur": "Applicable à tous les services" },
+    { "id": "5.4", "fiche": "N/A si le service numérique ne repose pas de vidéos", "tableur": "N/A si le service numérique ne propose pas de vidéos" }
+  ],
+  "priorites": [
+    { "id": "4.3", "listes": ["Prioritaire", "Recommandé"], "tableur": "Recommandé" },
+    { "id": "4.13", "listes": [], "tableur": "Prioritaire" }
+  ]
+}
