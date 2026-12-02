@@ -90,6 +90,12 @@ function checkRequirement(value: unknown, location: string, errors: Errors): voi
     });
   }
   if (!isStringArray(value.checks)) errors.push(`${path}: checks: expected a list of strings`);
+  else {
+    const checks = value.checks;
+    checks.forEach((id, index) => {
+      if (checks.indexOf(id) !== index) errors.push(`${path}: checks: ${id} is listed twice`);
+    });
+  }
   if (value.profils !== undefined && (!isStringArray(value.profils) || value.profils.some((profile) => profile.trim() === ""))) {
     errors.push(`${path}: profils: expected a list of non-empty strings`);
   }

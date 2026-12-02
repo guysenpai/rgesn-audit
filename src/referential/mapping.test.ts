@@ -51,3 +51,8 @@ test("rejects a threshold name used twice, a malformed retired id and an empty p
   assert.doesNotMatch(errors, /6\.3\/ancien/);
   assert.match(errors, /profils/);
 });
+test("rejects a check listed twice in a requirement", () => {
+  const twice = { ...req, checks: ["compression-texte@1", "https@1", "compression-texte@1"] };
+  const errors = validateMapping({ ...base, exigences: { "6.3": [twice] } }, IDS);
+  assert.deepEqual(errors, ["exigences.6.3[0] (6.3/compression-texte): checks: compression-texte@1 is listed twice"]);
+});
