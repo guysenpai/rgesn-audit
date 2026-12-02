@@ -6,6 +6,12 @@ import { FILES, SCHEMA } from "./records.ts";
 import type { Context, Evidence, EvidenceSet, Index, Plan, Releve } from "./records.ts";
 import { EVIDENCE_TYPES } from "./types.ts";
 
+function readText(directory: string, file: string): string {
+  const path = join(directory, file);
+  if (!existsSync(path)) throw new Error(`${file}: missing`);
+  return readFileSync(path, "utf8");
+}
+
 function parse<T>(file: string, text: string, line: number): T {
   try {
     return JSON.parse(text);
@@ -30,15 +36,17 @@ function idMatches(record: { id: Id }): boolean {
   }
 }
 
-// The records are trusted to have the shape of T once their id matches their content: nothing else could have produced that hash.
+// A matching id proves the content is the one that was written, not that it has the shape of T: the shape is not validated here.
+// Sorted by id, like the roots: the id of a set does not depend on the order of the lines, so neither does what is read.
 function readRecords<T extends { id: Id }>(directory: string, file: string): T[] {
-  const lines = readFileSync(join(directory, file), "utf8").split("\n");
+  const lines = readText(directory, file).split("\n");
   if (lines.at(-1) === "") lines.pop();
-  return lines.map((text, index) => {
+  const records = lines.map((text, index) => {
     const record = parse<T>(file, text, index + 1);
     if (!idMatches(record)) throw new Error(`${file} line ${index + 1}: id does not match content`);
     return record;
   });
+  return records.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 function readChecked<T extends { id: Id }>(directory: string, file: string, root: Id): T[] {
@@ -50,7 +58,7 @@ function readChecked<T extends { id: Id }>(directory: string, file: string, root
 /** Reads a closed set back and checks every id and root: the id of the set is the hash of its index, whatever the directory is called. */
 export function readSet(directory: string): { jeu: EvidenceSet; avertissements: string[] } {
   if (!existsSync(join(directory, FILES.index))) throw new Error("set not closed");
-  const index = parse<unknown>(FILES.index, readFileSync(join(directory, FILES.index), "utf8"), 1);
+  const index = parse<unknown>(FILES.index, readText(directory, FILES.index), 1);
   if (!isPlainObject(index) || index.schema !== SCHEMA) throw new Error(`${FILES.index}: schema is not ${SCHEMA}`);
   if (!isIndex(index)) throw new Error(`${FILES.index}: malformed`);
 
@@ -70,6 +78,6 @@ export function readSet(directory: string): { jeu: EvidenceSet; avertissements: 
     if (Object.hasOwn(EVIDENCE_TYPES, evidence.type)) preuves.push(evidence);
     else ignored.set(evidence.type, (ignored.get(evidence.type) ?? 0) + 1);
   }
-  const avertissements = [...ignored.keys()].sort().map((type) => `unknown evidence type ${JSON.stringify(type)}: ${ignored.get(type)} records ignored`);
+  const avertissements = [...ignored.keys()].sort().map((type) => `unknown evidence type ${JSON.stringify(type)}: ${ignored.get(type)} ${ignored.get(type) === 1 ? "record" : "records"} ignored`);
   return { jeu: { id: hashOf(index), plan, contextes, releves, preuves }, avertissements };
 }

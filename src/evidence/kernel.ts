@@ -6,7 +6,7 @@ import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
 import { FILES, NAME, SCHEMA } from "./records.ts";
 import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
-import { EVIDENCE_TYPES, prepare } from "./types.ts";
+import { evidenceType, prepare } from "./types.ts";
 
 export type KernelOptions = { directory: string; canaries?: readonly string[]; now?: () => Date; tokenKey?: Buffer };
 
@@ -33,6 +33,7 @@ export type SetWriter = {
 // A shorter canary turns up by chance in a hexadecimal id or in a byte count, and would fail sound audits.
 const MIN_CANARY_LENGTH = 8;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^sha256:[0-9a-f]{64}$/;
 const STATUSES: readonly Releve["statut"][] = ["ok", "echec", "ignore"];
 
 const refuse = (field: string, reason: string) => new Error(`${field}: ${reason}`);
@@ -54,7 +55,12 @@ function checkNames(path: string, key: string, items: readonly Record<string, un
 function checkPlan(plan: Omit<Plan, "schema" | "id">) {
   checkNames("plan.profils", "nom", plan.profils);
   checkNames("plan.parcours", "id", plan.parcours);
-  plan.parcours.forEach((journey, index) => checkNames(`plan.parcours[${index}].etapes`, "id", journey.etapes));
+  plan.parcours.forEach((journey, index) => {
+    checkNames(`plan.parcours[${index}].etapes`, "id", journey.etapes);
+    journey.etapes.forEach((etape, rank) => {
+      if (typeof etape.definition !== "string" || !ID.test(etape.definition)) throw refuse(`plan.parcours[${index}].etapes[${rank}].definition`, "not a sha256 id");
+    });
+  });
   if (!Number.isSafeInteger(plan.iterations) || plan.iterations < 1) throw refuse("plan.iterations", "not an integer of at least 1");
 }
 
@@ -75,12 +81,12 @@ function checkCoord(plan: Plan, coord: Releve["coord"]) {
   }
 }
 
-function findLeak(directory: string, canaries: readonly string[]): CanaryLeak | undefined {
+function findLeak(read: (file: string) => string, canaries: readonly string[]): CanaryLeak | undefined {
   if (canaries.length === 0) return undefined;
   // The files hold JSON text, where a quote, a backslash or a control character is written escaped: search both forms.
   const forms = [...canaries, ...canaries.map((canary) => JSON.stringify(canary).slice(1, -1))];
   for (const file of Object.values(FILES)) {
-    for (const [index, text] of readFileSync(join(directory, file), "utf8").split("\n").entries()) {
+    for (const [index, text] of read(file).split("\n").entries()) {
       const found = findCanaries(text, forms).map((form) => form % canaries.length);
       if (found.length > 0) return new CanaryLeak(Math.min(...found), file, index + 1);
     }
@@ -97,13 +103,14 @@ export function openSet(options: KernelOptions): SetWriter {
   const tokenize = createTokenizer(options.tokenKey ?? randomBytes(32));
   const sets = join(options.directory, "jeux");
   const dir = join(sets, `.en-cours-${randomBytes(4).toString("hex")}`);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(sets, { recursive: true });
+  mkdirSync(dir); // not recursive: a name that is already taken must fail, not reuse the files of another run
   for (const file of [FILES.contextes, FILES.releves, FILES.preuves, FILES.preuves_internes]) writeFileSync(join(dir, file), "");
 
   let plan: Plan | undefined;
   let contextId: Id | undefined;
   let ended = false;
-  const releveIds: Id[] = [];
+  const releves = new Map<string, Id>(); // by collector, coord and scope
   const preuveIds = new Set<Id>();
 
   const alive = (method: string) => {
@@ -115,8 +122,8 @@ export function openSet(options: KernelOptions): SetWriter {
     return { plan, contextId };
   };
   const abort = () => {
+    ended = true; // first: a removal that fails must not leave the set usable
     rmSync(dir, { recursive: true, force: true }); // after close the working directory is gone: a closed set is never touched
-    ended = true;
   };
 
   return {
@@ -124,7 +131,15 @@ export function openSet(options: KernelOptions): SetWriter {
       alive("writePlan");
       if (plan !== undefined) throw new Error("writePlan: already called");
       checkPlan(input);
-      const sealed = withId<Omit<Plan, "id">>({ ...input, schema: SCHEMA });
+      // Built key by key, so that a key the caller slipped in is not written and the kernel holds a copy the caller cannot change.
+      const sealed = withId<Omit<Plan, "id">>({
+        schema: SCHEMA, iterations: input.iterations,
+        profils: input.profils.map((profile) => ({ nom: profile.nom, navigateur: profile.navigateur, session: profile.session })),
+        parcours: input.parcours.map((journey) => ({
+          id: journey.id, critique: journey.critique,
+          etapes: journey.etapes.map((etape) => ({ id: etape.id, definition: etape.definition })),
+        })),
+      });
       writeFileSync(join(dir, FILES.plan), line(sealed));
       plan = sealed;
       return sealed.id;
@@ -133,13 +148,20 @@ export function openSet(options: KernelOptions): SetWriter {
       alive("writeContext");
       if (plan === undefined) throw new Error("writeContext: writePlan must be called first");
       if (contextId !== undefined) throw new Error("writeContext: already called");
-      const sealed = withId<Omit<Context, "id">>({ ...input, schema: SCHEMA, plan: plan.id });
+      const sealed = withId<Omit<Context, "id">>({
+        schema: SCHEMA, plan: plan.id, debut: input.debut, ancrage: { commit: input.ancrage.commit }, outil: input.outil,
+        collecteurs: { ...input.collecteurs },
+        navigateur: input.navigateur === null ? null : { nom: input.navigateur.nom, version: input.navigateur.version },
+        environnement: { plateforme: input.environnement.plateforme, arch: input.environnement.arch, node: input.environnement.node },
+        configuration: { hotes_controles: [...input.configuration.hotes_controles], canaris: input.configuration.canaris },
+      });
       appendFileSync(join(dir, FILES.contextes), line(sealed));
       contextId = sealed.id;
       return sealed.id;
     },
     emit(raw) {
       const state = started("emit");
+      const type = evidenceType(raw.type);
       const { perimetre, charge } = prepare(raw, tokenize);
       checkScope(state.plan, raw.perimetre);
       checkCoord(state.plan, raw.coord);
@@ -147,8 +169,6 @@ export function openSet(options: KernelOptions): SetWriter {
       if (raw.validite !== undefined && !(typeof raw.validite?.expire_le === "string" && DATE.test(raw.validite.expire_le))) {
         throw refuse("validite.expire_le", "not a date written YYYY-MM-DD");
       }
-      const type = EVIDENCE_TYPES[raw.type];
-      if (type === undefined) throw new Error("unknown evidence type"); // prepare refused it already
       // Built key by key: a key that the collector slipped into the envelope must not reach the disk.
       const evidence = withId<Omit<Evidence, "id">>({
         schema: SCHEMA, type: raw.type, provenance: type.provenance, contexte: state.contextId,
@@ -178,22 +198,31 @@ export function openSet(options: KernelOptions): SetWriter {
         perimetre: input.perimetre.niveau === "service" ? { niveau: "service" } : { niveau: "etape", parcours: input.perimetre.parcours, etape: input.perimetre.etape },
         statut: input.statut, preuves: input.preuves, ignorees: input.ignorees,
       });
+      // The same content again is the same relevé; another content for the same collector, coord and scope is a contradiction.
+      const key = canonicalize({ collecteur: releve.collecteur, coord: releve.coord, perimetre: releve.perimetre });
+      const known = releves.get(key);
+      if (known !== undefined) {
+        if (known === releve.id) return known;
+        throw new Error("record: a relevé is already recorded for this collector, coord and scope");
+      }
       appendFileSync(join(dir, FILES.releves), line(releve));
-      releveIds.push(releve.id);
+      releves.set(key, releve.id);
       return releve.id;
     },
     close() {
       const state = started("close");
       const index: Index = {
         schema: SCHEMA, plan: state.plan.id, contextes: [state.contextId],
-        racines: { releves: rootOf(releveIds), preuves: rootOf([...preuveIds]), preuves_internes: rootOf([]) },
+        racines: { releves: rootOf([...releves.values()]), preuves: rootOf([...preuveIds]), preuves_internes: rootOf([]) },
       };
-      writeFileSync(join(dir, FILES.index), line(index));
-      const leak = findLeak(dir, canaries);
+      const indexLine = line(index);
+      const leak = findLeak((file) => (file === FILES.index ? indexLine : readFileSync(join(dir, file), "utf8")), canaries);
       if (leak !== undefined) {
         abort();
         throw leak;
       }
+      // Written once the search is over: an index.json on disk means the set passed it.
+      writeFileSync(join(dir, FILES.index), indexLine);
       const id = hashOf(index);
       const directory = join(sets, id.slice("sha256:".length));
       // The same id is the same content: keep what is there.

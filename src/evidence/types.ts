@@ -113,6 +113,13 @@ const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, fie
   booleen: (value) => (typeof value === "boolean" ? value : undefined),
 };
 
+/** The registered type of that name; own properties only, so that "constructor" is not a type. */
+export function evidenceType(name: string): EvidenceType {
+  const type = Object.hasOwn(EVIDENCE_TYPES, name) ? EVIDENCE_TYPES[name] : undefined;
+  if (type === undefined) throw new Error(`unknown evidence type ${quoted(name)}`);
+  return type;
+}
+
 const refuseField = (type: string, field: string, reason: string) => new Error(`${type}: field ${quoted(field)} ${reason}`);
 const outsideClass = (type: string, field: string, classe: FieldClass) => refuseField(type, field, `is outside its class (${classe})`);
 
@@ -148,8 +155,7 @@ function prepareField(type: string, name: string, field: FieldSpec, value: unkno
 
 /** Validates a raw record against its type, then masks it: the scope and the charge that the kernel may write. */
 export function prepare(raw: RawEvidence, tokenize: (value: string) => string): { perimetre: Scope; charge: Record<string, unknown> } {
-  const type = Object.hasOwn(EVIDENCE_TYPES, raw.type) ? EVIDENCE_TYPES[raw.type] : undefined;
-  if (type === undefined) throw new Error(`unknown evidence type ${quoted(raw.type)}`);
+  const type = evidenceType(raw.type);
   const scope = raw.perimetre;
   if (type.niveau === "service" && scope.niveau !== "service") throw new Error(`${type.type}: expected a service scope`);
   if (type.niveau === "ressource" && scope.niveau !== "etape") throw new Error(`${type.type}: expected a step scope`);
