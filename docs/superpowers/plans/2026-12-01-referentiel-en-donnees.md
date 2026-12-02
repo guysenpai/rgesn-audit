@@ -67,7 +67,7 @@
 
 ---
 
-### Tâche 1 : Socle du projet, types du référentiel, normalisation du texte
+### Task 1: Socle du projet, types du référentiel, normalisation du texte
 
 **Files :**
 - Create: `package.json`, `tsconfig.json`, `.gitignore`
@@ -158,7 +158,7 @@ git commit -m "feat(referential): project scaffold, referential types, text norm
 
 ---
 
-### Tâche 2 : Lecture du tableur
+### Task 2: Lecture du tableur
 
 **Files :**
 - Create: `scripts/referential/spreadsheet.ts`
@@ -231,7 +231,7 @@ git commit -m "feat(referential): read criteria metadata from the official sprea
 
 ---
 
-### Tâche 3 : Lecture du PDF, note 7, listes par priorité
+### Task 3: Lecture du PDF, note 7, listes par priorité
 
 **Files :**
 - Create: `scripts/referential/pdf.ts`, `scripts/referential/lists.ts`
@@ -315,7 +315,7 @@ git commit -m "feat(referential): read PDF pages, note 7 and priority lists"
 
 ---
 
-### Tâche 4 : Découpage d'une section en blocs
+### Task 4: Découpage d'une section en blocs
 
 **Files :**
 - Create: `scripts/referential/blocks.ts`
@@ -410,7 +410,7 @@ git commit -m "feat(referential): split fiche sections into paragraph, list and 
 
 ---
 
-### Tâche 5 : Fiches et familles
+### Task 5: Fiches et familles
 
 **Files :**
 - Create: `scripts/referential/fiches.ts`
@@ -528,7 +528,7 @@ git commit -m "feat(referential): segment the PDF into fiches and families and p
 
 ---
 
-### Tâche 6 : Règles 1 à 6 et écarts connus
+### Task 6: Règles 1 à 6 et écarts connus
 
 **Files :**
 - Create: `scripts/referential/source-rules.ts`, `docs/rgesn/ecarts-connus.json`
@@ -651,7 +651,7 @@ git commit -m "feat(referential): extraction rules 1 to 6 and hand-written known
 
 ---
 
-### Tâche 7 : Extraction et fichier produit
+### Task 7: Extraction et fichier produit
 
 **Files :**
 - Create: `scripts/referential/build.ts`, `scripts/referential/extract.ts`, `docs/rgesn/rgesn-2024.json` (produit)
@@ -749,7 +749,7 @@ git commit -m "feat(referential): extract rgesn-2024.json from the official sour
 
 ---
 
-### Tâche 8 : Règles 7 et 8, commande de vérification
+### Task 8: Règles 7 et 8, commande de vérification
 
 **Files :**
 - Modify: `scripts/referential/source-rules.ts`, `scripts/referential/source-rules.test.ts`
@@ -833,7 +833,7 @@ git commit -m "feat(referential): CI rules 7 and 8 and the verify command"
 
 ---
 
-### Tâche 9 : Types et validation du mapping, registre des checks
+### Task 9: Types et validation du mapping, registre des checks
 
 **Files :**
 - Modify: `src/referential/types.ts`
@@ -924,7 +924,7 @@ git commit -m "feat(referential): mapping types and validation, empty check regi
 
 ---
 
-### Tâche 10 : Règles 9 à 13, décompte de D6, mapping initial
+### Task 10: Règles 9 à 13, décompte de D6, mapping initial
 
 **Files :**
 - Create: `scripts/referential/mapping-rules.ts`, `docs/rgesn-mapping.json`
@@ -1084,7 +1084,7 @@ git commit -m "feat(referential): mapping rules 9 to 13, D6 coverage count, init
 
 ---
 
-### Tâche 11 : CI GitHub Actions et tolérance de la règle 8 à une autre version de poppler
+### Task 11: CI GitHub Actions et tolérance de la règle 8 à une autre version de poppler
 
 **Files :**
 - Create: `.github/workflows/referential.yml`
