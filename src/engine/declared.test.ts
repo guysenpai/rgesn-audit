@@ -293,17 +293,37 @@ test("case c comes before case e: a proposal on a non-critical cell stays among 
 
 // Fix round 2.
 
-test("a proposal of an incomplete cell, critical or not, is recorded but proposes nothing", () => {
-  for (const [statut, verdict, code] of [[202, "conforme", "a_verifier"], [203, "non_conforme", "ko"]] as const) {
-    const s = makeSet({ iterations: 2 });
-    for (const iteration of [1, 2]) for (const cell of [A, B]) s.releve("reseau", "ok", { ...cell, iteration }); // a and b: nothing to judge
-    s.releve("reseau", "ok", C); s.requete(C, { statut }); // c: iteration 1 only
-    const { resultat, constats } = runWith([proposing], MEASURED, s.build());
-    assert.deepEqual([resultat.etat, resultat.verdict_propose, resultat.motifs_proposition], ["a_confirmer", "na", [{ code: "tout_sans_objet", sujet: null }]]);
-    assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [[verdict, { niveau: "etape", ...C }]]);
-    const formerly = hashOf({ exigence: "9.1/stub", verdict, motifs: [{ code, sujet: null }] }); // what c's proposal made the fingerprint
-    s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: formerly }, "2027-01-01");
-    const confirmed = runWith([proposing], MEASURED, s.build()).resultat;
-    assert.deepEqual([confirmed.etat, confirmed.verdict, confirmed.confirmation?.statut], ["a_confirmer", null, "proposition_modifiee"]);
-  }
+// 2 iterations: a and b measured at both with nothing to judge; c only at iteration 1, with this statut.
+const incompleteC = (statut: number) => {
+  const s = makeSet({ iterations: 2 });
+  for (const iteration of [1, 2]) for (const cell of [A, B]) s.releve("reseau", "ok", { ...cell, iteration });
+  s.releve("reseau", "ok", C); s.requete(C, { statut });
+  return s;
+};
+test("a proposed conforme of an incomplete cell, critical or not, is recorded but proposes nothing", () => {
+  const s = incompleteC(202);
+  const { resultat, constats } = runWith([proposing], MEASURED, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict_propose, resultat.motifs_proposition], ["a_confirmer", "na", [{ code: "tout_sans_objet", sujet: null }]]);
+  assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [["conforme", { niveau: "etape", ...C }]]);
+  s.declaration("declaration.confirmation", { exigence: "9.1/stub", proposition: STUB_FINGERPRINT }, "2027-01-01"); // what c's proposal made the fingerprint
+  const confirmed = runWith([proposing], MEASURED, s.build()).resultat;
+  assert.deepEqual([confirmed.etat, confirmed.verdict, confirmed.confirmation?.statut], ["a_confirmer", null, "proposition_modifiee"]);
+});
+test("a proposed non_conforme counts even from an incomplete cell: one counter-example is enough to propose", () => {
+  const s = incompleteC(203);
+  const { resultat } = runWith([proposing], MEASURED, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict_propose, resultat.motifs_proposition], ["a_confirmer", "non_conforme", [{ code: "ko", sujet: null }]]);
+  s.declaration("declaration.confirmation", { exigence: "9.1/stub", decision: "non_conforme", proposition: resultat.empreinte_proposition }, "2027-01-01");
+  const confirmed = runWith([proposing], MEASURED, s.build()).resultat;
+  assert.deepEqual([confirmed.etat, confirmed.verdict, confirmed.provenance], ["evalue", "non_conforme", "declaration"]);
+});
+test("a proposed non_conforme does not cover an incomplete critical cell, even confirmed", () => {
+  const s = makeSet({ iterations: 2 });
+  s.releve("reseau", "ok", A); s.requete(A, { statut: 203 }); // a: iteration 1 only
+  for (const iteration of [1, 2]) s.releve("reseau", "ok", { ...B, iteration }); // b: complete, nothing to judge
+  assert.equal(runWith([proposing], MEASURED, s.build()).resultat.etat, "non_evalue");
+  const wouldBe = hashOf({ exigence: "9.1/stub", verdict: "non_conforme", motifs: [{ code: "ko", sujet: null }] });
+  s.declaration("declaration.confirmation", { exigence: "9.1/stub", decision: "non_conforme", proposition: wouldBe }, "2027-01-01");
+  const { resultat } = runWith([proposing], MEASURED, s.build());
+  assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
 });

@@ -219,8 +219,9 @@ function decide(requirement: Requirement, outcomes: readonly CellOutcome[], prop
     const weakest = found.map(({ provenance }) => provenance).reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
     return settled("evalue", "conforme", weakest);
   }
-  // Case e, before f: only a human confirmation is missing.
-  const covered = critical.every(({ cell, retained }) => retained !== undefined || proposals.some((proposal) => coversCell(proposal, cell)));
+  // Case e, before f: only a human confirmation is missing. Unlike counting, covering needs a complete cell even for a proposed
+  // non_conforme: a confirmation may decide against it, and must never stand in for a missing measure.
+  const covered = critical.every(({ cell, retained, complete }) => retained !== undefined || (complete && proposals.some((proposal) => coversCell(proposal, cell))));
   const proposed = covered ? proposedVerdict(outcomes, proposals) : undefined;
   if (proposed === undefined) return settled("non_evalue", null, null);
   return {
@@ -262,10 +263,10 @@ export function evaluateRequirement(requirement: Requirement, input: Requirement
     cell, retained: retain(cell, findings, input.jeu.plan, requirement.checks, level), failed: measured.failedCells.has(cell),
     complete: complete(cell, findings, input.jeu.plan, requirement.checks),
   }));
-  // A proposal waits for a human, not for a measure: it counts only where every cited check reported at every iteration, and
-  // at or above the level (ADR-001 D4 rule 4, ADR-000 D6 rule 4). Any other one is recorded but proposes nothing.
+  // A proposal counts at or above the level (ADR-001 D4 rule 4, ADR-000 D6 rule 4). Like retain, completeness gates a proposed
+  // conforme only: a proposed non_conforme is a counter-example wherever it was seen. Any other one is recorded but proposes nothing.
   const proposals = findings.filter((finding) => finding.force === "propose" && atLeast(finding.provenance, level)
-    && outcomes.every(({ cell, complete }) => complete || !coversCell(finding, cell)));
+    && (finding.issue === "non_conforme" || outcomes.every(({ cell, complete }) => complete || !coversCell(finding, cell))));
   const confirmed = confirm(decide(requirement, outcomes, proposals), proposals, confirmationOf(requirement, input.jeu, input.date_evaluation));
   const constats = confirmed.finding === undefined ? findings : [...findings, confirmed.finding];
   const critical = outcomes.filter(({ cell }) => cell.critique);
