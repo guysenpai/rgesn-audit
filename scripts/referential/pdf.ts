@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 /** The only poppler version allowed to regenerate docs/rgesn/rgesn-2024.json. */
 export const REFERENCE_POPPLER = "26.10.0";
 
+/** The footer of a page. Spacing is free: another poppler may space it differently. */
+export const FOOTER = /^\s*Page\s+\d+\s+sur\s+\d+\s*$/;
+
 function pdftotext(args: string[]): { stdout: string; stderr: string } | null {
   const result = spawnSync("pdftotext", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.error) {

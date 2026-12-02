@@ -2,6 +2,7 @@
 // Page numbers and line patterns are fixed because the PDF is pinned by its sha256.
 import type { Block, Criterion, Family, SectionName } from "../../src/referential/types.ts";
 import { blockTexts, parseBlocks } from "./blocks.ts";
+import { FOOTER } from "./pdf.ts";
 import { joinLines, normalizeText } from "./text.ts";
 
 export type Segment =
@@ -11,12 +12,11 @@ export type Segment =
 export type ParsedFiche = Pick<Criterion, "id" | "famille" | "intitule" | "cible" | "metiers" | "sections" | "pages">;
 
 const FICHE_PAGES = [19, 130] as const; // page 131 is the colophon
-const FOOTER = /^\s*Page \d+ sur \d+\s*$/;
-const PICTOGRAM_LABEL = /^\s*Niveau de (difficulté|priorité) :\s*$/;
+const PICTOGRAM_LABEL = /^\s*Niveau\s+de\s+(difficulté|priorité)\s*:\s*$/;
 const FICHE_START = /^(\d\.\d+) /;
 const FAMILY_HEADING = /^\s*([1-9])\s+(\S.*?)\s*$/;
-const CIBLE = /^\s*Cible :/;
-const METIERS = /^\s*Métiers concernés :/;
+const CIBLE = /^\s*Cible\s*:/;
+const METIERS = /^\s*Métiers\s+concernés\s*:/;
 const SECTION_HEADINGS: Record<string, SectionName> = {
   "OBJECTIF": "objectif",
   "MISE EN ŒUVRE": "mise_en_oeuvre",

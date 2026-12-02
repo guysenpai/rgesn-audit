@@ -1,12 +1,12 @@
 // Front-matter lists of the PDF: note 7 (p. 7) and the lists by priority (p. 9 to 13).
 // The page numbers are fixed because the PDF is pinned by its sha256.
 import type { Priority } from "../../src/referential/types.ts";
+import { FOOTER } from "./pdf.ts";
 
 export type PriorityListEntry = { id: string; priorite: Priority };
 
 const NOTE_7_PAGE = 7;
 const PRIORITY_LIST_PAGES = [9, 13] as const;
-const FOOTER = /^\s*Page \d+ sur \d+\s*$/;
 const LIST_HEADERS: Record<string, Priority> = { PRIORITAIRE: "Prioritaire", "RECOMMANDÉ": "Recommandé", "MODÉRÉ": "Modéré" };
 
 /** Criteria that note 7 says call for elements in the eco-design declaration, in order of appearance. */

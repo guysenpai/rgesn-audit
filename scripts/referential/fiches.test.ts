@@ -10,6 +10,19 @@ const segments: Segment[] = skip ? [] : segmentPages(readPdfPages(PDF));
 const fiches = segments.filter((s) => s.kind === "fiche");
 const fiche = (id: string) => parseFiche(fiches.find((s) => s.id === id)!);
 
+// Another poppler may space these lines differently. These two tests need no pdftotext.
+test("footers and pictogram labels are removed whatever their spacing", () => {
+  const pages = Array.from({ length: 131 }, (_, index) => index === 18
+    ? "1  Stratégie\n   Page  19  sur  131"
+    : `1.${index} Titre ?\n      Niveau de  difficulté  :\n   Niveau  de priorité:\n  Page ${index + 1}   sur 131`);
+  const lines = segmentPages(pages).flatMap((segment) => segment.lines);
+  assert.deepEqual(lines.filter((line) => /Page|Niveau/.test(line)), []);
+});
+test("the cible and metiers labels are found whatever their spacing", () => {
+  const parsed = parseFiche({ kind: "fiche", id: "1.1", pages: [20, 20], lines: [
+    "1.1 Titre ?", "   Cible  :  Tous", "  Métiers  concernés: Dev, Ops", "OBJECTIF", "Un.", "MISE EN ŒUVRE", "Deux.", "MOYEN DE TEST OU DE CONTRÔLE", "Trois."] });
+  assert.deepEqual([parsed.cible, parsed.metiers], ["Tous", ["Dev", "Ops"]]);
+});
 test("78 fiches and 9 family pages, footers and pictogram labels removed", { skip }, () => {
   assert.equal(fiches.length, 78);
   assert.deepEqual(segments.filter((s) => s.kind === "famille").map((s) => s.page), [19, 35, 49, 60, 78, 92, 101, 107, 122]);
