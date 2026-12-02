@@ -84,7 +84,7 @@ Vocabulaire. Deux notions portent le mot « déclaration » et ne doivent pas ê
 - Un fichier produit et versionné se relit en PR. Il retire aussi poppler des dépendances de l'outil.
 - Comme on ne fait que retirer, une citation trouvée dans le texte extrait se trouve aussi dans le PDF, aux blancs près.
 
-**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 est écrite pour le tolérer : elle ne tient compte ni des blancs ni du découpage en blocs. Son inclusion passe avec poppler 22.12.0 et 24.02.0 (essais du 2026-12-02). Sa comparaison dans l'ordre, ajoutée après ces essais, n'a tourné qu'avec la version 26.10.0. On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
+**Compromis.** Une autre version de poppler peut découper les lignes autrement. La règle 8 de D7 est écrite pour le tolérer : elle ne tient compte ni des blancs ni du découpage en blocs. Elle passe avec poppler 24.02.0, celui de la CI (première exécution, le 2026-12-02, PR 1). Son inclusion seule a aussi été essayée avec la version 22.12.0. On ne régénère le fichier qu'avec la version de poppler qu'il enregistre.
 
 **Écarté.**
 - Extraire à la volée dans l'outil : dépendance système lourde, et un résultat qui varierait selon l'environnement.
@@ -276,7 +276,7 @@ Cette lecture est un seuil `interprete` : le rapport et la déclaration signalen
 7. Le script relit le tableur et les empreintes, sans poppler. La priorité et la difficulté de chaque critère de `rgesn-2024.json` sont celles du tableur. Les règles 1, 2, 3, 5 et 6 sont rejouées sur le fichier produit, qui doit enregistrer les empreintes réelles des sources. `famille` découle de l'identifiant, et `applicable_a_tous` de la cible. Le nombre de blocs de chaque type, d'éléments de liste, de lignes de tableau et de métiers est celui de l'extraction de référence : le découpage en blocs varie d'un poppler à l'autre, on le compte donc sur le fichier au lieu de le ré-extraire. Une retouche des priorités changerait les pondérations du score : elle ne doit pas passer.
 8. Le script ré-extrait le PDF avec le poppler de la CI, et compare chaque fiche et chaque page de famille au fichier produit, de deux façons :
    - **Inclusion.** Chaque bloc de `rgesn-2024.json` se retrouve dans le texte normalisé de sa fiche. Elle détecte un texte modifié ou ajouté. Elle passe avec les versions 22.12.0 (Debian 12) et 24.02.0 (Ubuntu 24.04, celle de la CI), essayées le 2026-12-02.
-   - **Comparaison dans l'ordre.** Sans les blancs ni les puces, le texte de la fiche est exactement la suite des textes du fichier produit. Elle détecte un texte retiré, déplacé ou répété. Elle n'a tourné qu'avec poppler 26.10.0 : la première exécution de la CI dira si elle tolère la version 24.02.0.
+   - **Comparaison dans l'ordre.** Sans les blancs ni les puces, le texte de la fiche est exactement la suite des textes du fichier produit. Elle détecte un texte retiré, déplacé ou répété. Elle passe avec poppler 26.10.0 et avec la version 24.02.0 de la CI (première exécution, le 2026-12-02, PR 1). Elle n'a pas été essayée avec la version 22.12.0.
 
    Les critères et les familles du fichier sont ceux du PDF, dans le même ordre. `pages` et `note_7` sont ceux du PDF, et la règle 4 est rejouée. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
 9. Chaque citation, de condition, de portée ou de seuil, se trouve mot pour mot dans la section qu'elle désigne.
