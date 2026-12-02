@@ -43,6 +43,10 @@ const scopeOf = (cell: Cell): Scope =>
 const atCell = (record: Releve | Evidence, cell: Cell, iteration: number) =>
   covers(scopeOf(cell), record.perimetre) && record.coord.profil === cell.profil && record.coord.passe === "mesure" && record.coord.iteration === iteration;
 
+// At service scope, for the cell's profile or for every profile; passe and iteration do not matter.
+const atService = (record: Releve | Evidence, cell: Cell) =>
+  record.perimetre.niveau === "service" && (record.coord.profil === cell.profil || record.coord.profil === null);
+
 type Status = "ok" | "failed" | "missing";
 
 function collectorStatus(releves: readonly Releve[], collecteur: string, where: (releve: Releve) => boolean): Status {
@@ -57,7 +61,7 @@ function relevesStatus(check: Check, jeu: EvidenceSet, cell: Cell, iteration: nu
     const type = evidenceType(name);
     return collectorStatus(jeu.releves, type.collecteur, type.niveau === "ressource"
       ? (releve) => atCell(releve, cell, iteration)
-      : (releve) => releve.perimetre.niveau === "service" && releve.coord.profil === cell.profil);
+      : (releve) => atService(releve, cell));
   });
   if (statuses.includes("failed")) return "failed";
   return statuses.every((status) => status === "ok") ? "ok" : "missing";
@@ -75,9 +79,8 @@ function checksOf(requirement: Requirement, given: readonly Check[]): Check[] {
 
 // A set read from disk comes sorted by id, not in the order of collection: the check gets the order of collection back.
 function evidenceFor(check: Check, jeu: EvidenceSet, cell: Cell, iteration: number): Evidence[] {
-  const ofService = (evidence: Evidence) => evidence.perimetre.niveau === "service" && (evidence.coord.profil === cell.profil || evidence.coord.profil === null);
   return jeu.preuves
-    .filter((evidence) => check.reads.includes(evidence.type) && (atCell(evidence, cell, iteration) || ofService(evidence)))
+    .filter((evidence) => check.reads.includes(evidence.type) && (atCell(evidence, cell, iteration) || atService(evidence, cell)))
     .sort((a, b) => a.coord.seq - b.coord.seq || compareText(a.id, b.id));
 }
 

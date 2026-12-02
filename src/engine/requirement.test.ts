@@ -224,3 +224,11 @@ test("service evidence without a profile is handed to the check of every profile
   run(s.build(), [spy]);
   assert.deepEqual(seen[0]!.sort(), ["declaration.reponse/null", "reseau.requete/chromium-froid"]);
 });
+test("a service-level relevé without a profile counts for every profile", () => {
+  let calls = 0;
+  const reader: Check = { ...stubCheck, reads: ["reseau.requete", "hote.dns"], run: (input) => { calls++; return stubCheck.run(input); } };
+  const s = makeSet(); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); s.releve("hote", "ok"); s.requete(A); s.requete(B);
+  const jeu = s.build();
+  const unprofiled = jeu.releves.map((r) => (r.perimetre.niveau === "service" ? { ...r, coord: { ...r.coord, profil: null } } : r));
+  assert.deepEqual([run({ ...jeu, releves: unprofiled }, [reader]).resultat.etat, calls], ["evalue", 3]);
+});
