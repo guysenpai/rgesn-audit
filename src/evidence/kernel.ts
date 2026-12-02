@@ -1,0 +1,207 @@
+import { randomBytes } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
+import type { Id } from "./canonical.ts";
+import { createTokenizer, findCanaries } from "./masking.ts";
+import { FILES, NAME, SCHEMA } from "./records.ts";
+import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
+import { EVIDENCE_TYPES, prepare } from "./types.ts";
+
+export type KernelOptions = { directory: string; canaries?: readonly string[]; now?: () => Date; tokenKey?: Buffer };
+
+export class CanaryLeak extends Error {
+  canari: number; fichier: string; ligne: number;
+  constructor(canari: number, fichier: string, ligne: number) {
+    super(`canary ${canari} found in ${fichier} line ${ligne}`); // the message never holds the canary
+    this.name = "CanaryLeak";
+    this.canari = canari;
+    this.fichier = fichier;
+    this.ligne = ligne;
+  }
+}
+
+export type SetWriter = {
+  writePlan(plan: Omit<Plan, "schema" | "id">): Id;
+  writeContext(context: Omit<Context, "schema" | "id" | "plan">): Id; // after writePlan
+  emit(raw: RawEvidence): Id;                                          // after writeContext
+  record(releve: Omit<Releve, "schema" | "id" | "contexte">): Id;
+  close(): { id: Id; directory: string };
+  abort(): void; // deletes the working directory: a run that fails leaves nothing behind
+};
+
+// A shorter canary turns up by chance in a hexadecimal id or in a byte count, and would fail sound audits.
+const MIN_CANARY_LENGTH = 8;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const STATUSES: readonly Releve["statut"][] = ["ok", "echec", "ignore"];
+
+const refuse = (field: string, reason: string) => new Error(`${field}: ${reason}`);
+const isName = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const line = (record: unknown) => `${canonicalize(record)}\n`;
+const withId = <T extends object>(record: T): T & { id: Id } => ({ ...record, id: contentId(record) });
+
+function checkNames(path: string, key: string, items: readonly Record<string, unknown>[]) {
+  const seen = new Set<unknown>();
+  items.forEach((item, index) => {
+    const name = item[key];
+    if (!isName(name)) throw refuse(`${path}[${index}].${key}`, "not a valid name");
+    if (seen.has(name)) throw refuse(`${path}[${index}].${key}`, "duplicate");
+    seen.add(name);
+  });
+}
+
+function checkPlan(plan: Omit<Plan, "schema" | "id">) {
+  checkNames("plan.profils", "nom", plan.profils);
+  checkNames("plan.parcours", "id", plan.parcours);
+  plan.parcours.forEach((journey, index) => checkNames(`plan.parcours[${index}].etapes`, "id", journey.etapes));
+  if (!Number.isSafeInteger(plan.iterations) || plan.iterations < 1) throw refuse("plan.iterations", "not an integer of at least 1");
+}
+
+// What a collector says about where and when must match the plan: these strings reach the disk through no field class.
+function checkScope(plan: Plan, scope: Releve["perimetre"]) {
+  if (scope.niveau === "service") return;
+  if (scope.niveau !== "etape") throw refuse("perimetre.niveau", "not service or etape");
+  const journey = plan.parcours.find((candidate) => candidate.id === scope.parcours);
+  if (journey === undefined) throw refuse("perimetre.parcours", "not in the plan");
+  if (!journey.etapes.some((candidate) => candidate.id === scope.etape)) throw refuse("perimetre.etape", "not in the plan");
+}
+
+function checkCoord(plan: Plan, coord: Releve["coord"]) {
+  if (coord.profil !== null && !plan.profils.some((profile) => profile.nom === coord.profil)) throw refuse("coord.profil", "not in the plan");
+  if (coord.passe !== null && coord.passe !== "mesure") throw refuse("coord.passe", 'not null or "mesure"');
+  if (coord.iteration !== null && !(Number.isSafeInteger(coord.iteration) && coord.iteration >= 1 && coord.iteration <= plan.iterations)) {
+    throw refuse("coord.iteration", "not null or an integer from 1 to the iterations of the plan");
+  }
+}
+
+function findLeak(directory: string, canaries: readonly string[]): CanaryLeak | undefined {
+  if (canaries.length === 0) return undefined;
+  // The files hold JSON text, where a quote, a backslash or a control character is written escaped: search both forms.
+  const forms = [...canaries, ...canaries.map((canary) => JSON.stringify(canary).slice(1, -1))];
+  for (const file of Object.values(FILES)) {
+    for (const [index, text] of readFileSync(join(directory, file), "utf8").split("\n").entries()) {
+      const found = findCanaries(text, forms).map((form) => form % canaries.length);
+      if (found.length > 0) return new CanaryLeak(Math.min(...found), file, index + 1);
+    }
+  }
+  return undefined;
+}
+
+export function openSet(options: KernelOptions): SetWriter {
+  const canaries = options.canaries ?? [];
+  canaries.forEach((canary, rank) => {
+    if ([...canary].length < MIN_CANARY_LENGTH) throw new Error(`canary ${rank} is shorter than ${MIN_CANARY_LENGTH} characters`);
+  });
+  const now = options.now ?? (() => new Date());
+  const tokenize = createTokenizer(options.tokenKey ?? randomBytes(32));
+  const sets = join(options.directory, "jeux");
+  const dir = join(sets, `.en-cours-${randomBytes(4).toString("hex")}`);
+  mkdirSync(dir, { recursive: true });
+  for (const file of [FILES.contextes, FILES.releves, FILES.preuves, FILES.preuves_internes]) writeFileSync(join(dir, file), "");
+
+  let plan: Plan | undefined;
+  let contextId: Id | undefined;
+  let ended = false;
+  const releveIds: Id[] = [];
+  const preuveIds = new Set<Id>();
+
+  const alive = (method: string) => {
+    if (ended) throw new Error(`${method}: set is closed or aborted`);
+  };
+  const started = (method: string) => {
+    alive(method);
+    if (plan === undefined || contextId === undefined) throw new Error(`${method}: writePlan and writeContext must be called first`);
+    return { plan, contextId };
+  };
+  const abort = () => {
+    rmSync(dir, { recursive: true, force: true }); // after close the working directory is gone: a closed set is never touched
+    ended = true;
+  };
+
+  return {
+    writePlan(input) {
+      alive("writePlan");
+      if (plan !== undefined) throw new Error("writePlan: already called");
+      checkPlan(input);
+      const sealed = withId<Omit<Plan, "id">>({ ...input, schema: SCHEMA });
+      writeFileSync(join(dir, FILES.plan), line(sealed));
+      plan = sealed;
+      return sealed.id;
+    },
+    writeContext(input) {
+      alive("writeContext");
+      if (plan === undefined) throw new Error("writeContext: writePlan must be called first");
+      if (contextId !== undefined) throw new Error("writeContext: already called");
+      const sealed = withId<Omit<Context, "id">>({ ...input, schema: SCHEMA, plan: plan.id });
+      appendFileSync(join(dir, FILES.contextes), line(sealed));
+      contextId = sealed.id;
+      return sealed.id;
+    },
+    emit(raw) {
+      const state = started("emit");
+      const { perimetre, charge } = prepare(raw, tokenize);
+      checkScope(state.plan, raw.perimetre);
+      checkCoord(state.plan, raw.coord);
+      if (!isCount(raw.coord.seq)) throw refuse("coord.seq", "not a non-negative integer");
+      if (raw.validite !== undefined && !(typeof raw.validite?.expire_le === "string" && DATE.test(raw.validite.expire_le))) {
+        throw refuse("validite.expire_le", "not a date written YYYY-MM-DD");
+      }
+      const type = EVIDENCE_TYPES[raw.type];
+      if (type === undefined) throw new Error("unknown evidence type"); // prepare refused it already
+      // Built key by key: a key that the collector slipped into the envelope must not reach the disk.
+      const evidence = withId<Omit<Evidence, "id">>({
+        schema: SCHEMA, type: raw.type, provenance: type.provenance, contexte: state.contextId,
+        coord: { profil: raw.coord.profil, passe: raw.coord.passe, iteration: raw.coord.iteration, seq: raw.coord.seq },
+        perimetre, methode: { collecteur: type.collecteur, version: type.version }, observe_le: now().toISOString(),
+        ...(raw.validite && { validite: { expire_le: raw.validite.expire_le } }),
+        diffusion: type.diffusion, charge,
+      });
+      if (!preuveIds.has(evidence.id)) {
+        appendFileSync(join(dir, FILES.preuves), line(evidence));
+        preuveIds.add(evidence.id);
+      }
+      return evidence.id;
+    },
+    record(input) {
+      const state = started("record");
+      if (!isName(input.collecteur)) throw refuse("collecteur", "not a valid name");
+      for (const field of ["version", "preuves", "ignorees"] as const) {
+        if (!isCount(input[field])) throw refuse(field, "not a non-negative integer");
+      }
+      if (!STATUSES.includes(input.statut)) throw refuse("statut", "not ok, echec or ignore");
+      checkCoord(state.plan, input.coord);
+      checkScope(state.plan, input.perimetre);
+      const releve = withId<Omit<Releve, "id">>({
+        schema: SCHEMA, contexte: state.contextId, collecteur: input.collecteur, version: input.version,
+        coord: { profil: input.coord.profil, passe: input.coord.passe, iteration: input.coord.iteration },
+        perimetre: input.perimetre.niveau === "service" ? { niveau: "service" } : { niveau: "etape", parcours: input.perimetre.parcours, etape: input.perimetre.etape },
+        statut: input.statut, preuves: input.preuves, ignorees: input.ignorees,
+      });
+      appendFileSync(join(dir, FILES.releves), line(releve));
+      releveIds.push(releve.id);
+      return releve.id;
+    },
+    close() {
+      const state = started("close");
+      const index: Index = {
+        schema: SCHEMA, plan: state.plan.id, contextes: [state.contextId],
+        racines: { releves: rootOf(releveIds), preuves: rootOf([...preuveIds]), preuves_internes: rootOf([]) },
+      };
+      writeFileSync(join(dir, FILES.index), line(index));
+      const leak = findLeak(dir, canaries);
+      if (leak !== undefined) {
+        abort();
+        throw leak;
+      }
+      const id = hashOf(index);
+      const directory = join(sets, id.slice("sha256:".length));
+      // The same id is the same content: keep what is there.
+      if (existsSync(directory)) rmSync(dir, { recursive: true, force: true });
+      else renameSync(dir, directory);
+      ended = true;
+      return { id, directory };
+    },
+    abort,
+  };
+}

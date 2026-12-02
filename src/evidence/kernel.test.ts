@@ -1,0 +1,404 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
+import { CanaryLeak, openSet } from "./kernel.ts";
+import type { SetWriter } from "./kernel.ts";
+import type { RawEvidence } from "./records.ts";
+import { readSet } from "./store.ts";
+
+const step = { niveau: "etape", parcours: "p", etape: "a" } as const;
+const requete = (url: string, seq = 1) => ({ type: "reseau.requete", perimetre: step, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1, seq } as const,
+  charge: { methode: "GET", url, type_ressource: "Script", statut: 200, protocole: "h2", type_mime: "text/javascript", encodage: "gzip", origine: "reseau",
+    octets_transferes: 100, octets_decodes: 300, entetes: { "Cache-Control": "max-age=60", Authorization: "Bearer x" } } });
+function write(options: { canaries?: string[]; urls?: string[]; tokenKey?: Buffer } = {}) {
+  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const set = openSet({ directory, canaries: options.canaries, now: () => new Date("2026-12-02T10:00:00.000Z"), tokenKey: options.tokenKey ?? Buffer.alloc(32, 1) });
+  set.writePlan({ profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 1,
+    parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition: "sha256:" + "0".repeat(64) }] }] });
+  set.writeContext({ debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
+    environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: options.canaries?.length ?? 0 } });
+  (options.urls ?? ["https://app.test/salaries/4821300977?email=a%40b.fr", "https://app.test/app.js"]).forEach((url, index) => set.emit(requete(url, index + 1)));
+  set.record({ collecteur: "reseau", version: 1, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1 }, perimetre: step, statut: "ok", preuves: 2, ignorees: 0 });
+  return { directory, set };
+}
+
+test("a written set reads back whole, under the name of its id", () => {
+  const { set } = write();
+  const closed = set.close();
+  const { jeu, avertissements } = readSet(closed.directory);
+  assert.equal(closed.id, "sha256:" + basename(closed.directory));
+  assert.equal(jeu.id, closed.id);
+  assert.deepEqual([jeu.preuves.length, jeu.releves.length, jeu.contextes.length, avertissements.length], [2, 1, 1, 0]);
+  assert.deepEqual(readdirSync(closed.directory).sort(), ["contextes.jsonl", "index.json", "plan.json", "preuves.interne.jsonl", "preuves.jsonl", "releves.jsonl"]);
+});
+test("nothing raw reaches the disk", () => {
+  const closed = write().set.close();
+  const text = readdirSync(closed.directory).map((file) => readFileSync(join(closed.directory, file), "utf8")).join("\n");
+  for (const raw of ["4821300977", "a%40b.fr", "a@b.fr", "Bearer", "authorization"]) assert.ok(!text.toLowerCase().includes(raw.toLowerCase()), raw);
+  assert.ok(text.includes("GET https://app.test/salaries/{id}?email={v}"));
+});
+test("same inputs, same set id; another token key, another id", () => {
+  assert.equal(write().set.close().id, write().set.close().id);
+  assert.notEqual(write().set.close().id, write({ tokenKey: Buffer.alloc(32, 2) }).set.close().id);
+});
+test("a canary that masking missed fails the run and deletes the set", () => {
+  const { directory, set } = write({ canaries: ["4821300977", "camille-martin"], urls: ["https://app.test/salaries/camille-martin"] });
+  assert.throws(() => set.close(), (error: unknown) => error instanceof CanaryLeak && error.canari === 1 && !error.message.includes("camille"));
+  assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+});
+test("a modified or missing line is refused, with its file and line", () => {
+  const closed = write().set.close();
+  const file = join(closed.directory, "preuves.jsonl");
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+  writeFileSync(file, [lines[0], lines[1]!.replace('"statut":200', '"statut":201')].join("\n") + "\n");
+  assert.throws(() => readSet(closed.directory), /preuves\.jsonl line 2: id does not match content/);
+  writeFileSync(file, lines[0] + "\n");
+  assert.throws(() => readSet(closed.directory), /preuves\.jsonl: root does not match index\.json/);
+});
+test("a set that was never closed is refused", () => {
+  const { directory } = write();
+  const working = join(directory, "jeux", readdirSync(join(directory, "jeux"))[0]!);
+  assert.ok(existsSync(working));
+  assert.throws(() => readSet(working), /set not closed/);
+});
+test("a canary too short to be searched is refused; an aborted set leaves nothing", () => {
+  assert.throws(() => openSet({ directory: mkdtempSync(join(tmpdir(), "constat-")), canaries: ["4821300977", "4821300"] }), /canary 1 is shorter than 8 characters/);
+  const { directory, set } = write();
+  set.abort();
+  assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+});
+
+// ---- Everything below goes beyond the tests of the brief: one test per rule or decision they leave out.
+
+type PlanInput = Parameters<SetWriter["writePlan"]>[0];
+type ContextInput = Parameters<SetWriter["writeContext"]>[0];
+type ReleveInput = Parameters<SetWriter["record"]>[0];
+const now = () => new Date("2026-12-02T10:00:00.000Z");
+const tokenKey = Buffer.alloc(32, 1);
+const tmp = () => mkdtempSync(join(tmpdir(), "constat-"));
+const definition = "sha256:" + "0".repeat(64);
+const planInput: PlanInput = { profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 2,
+  parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition }, { id: "b", definition }] }, { id: "q", critique: false, etapes: [{ id: "c", definition }] }] };
+const contextInput: ContextInput = { debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
+  environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: 0 } };
+const releveInput: ReleveInput = { collecteur: "reseau", version: 1, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1 }, perimetre: step, statut: "ok", preuves: 0, ignorees: 0 };
+const fresh = (directory = tmp(), canaries?: string[]) => openSet({ directory, canaries, now, tokenKey });
+function open(directory = tmp()) {
+  const set = fresh(directory);
+  set.writePlan(planInput);
+  set.writeContext(contextInput);
+  return { directory, set };
+}
+const working = (directory: string) => join(directory, "jeux", readdirSync(join(directory, "jeux"))[0]!);
+const lines = (file: string) => readFileSync(file, "utf8").split("\n").filter((line) => line !== "");
+
+test("calls out of order are refused and leave the set usable", () => {
+  const set = fresh();
+  assert.throws(() => set.writeContext(contextInput), /writeContext: writePlan must be called first/);
+  assert.throws(() => set.emit(requete("https://app.test/")), /emit: writePlan and writeContext must be called first/);
+  assert.throws(() => set.record(releveInput), /record: writePlan and writeContext must be called first/);
+  assert.throws(() => set.close(), /close: writePlan and writeContext must be called first/);
+  set.writePlan(planInput);
+  assert.throws(() => set.writePlan(planInput), /writePlan: already called/);
+  assert.throws(() => set.emit(requete("https://app.test/")), /emit: writePlan and writeContext must be called first/);
+  set.writeContext(contextInput);
+  assert.throws(() => set.writeContext(contextInput), /writeContext: already called/);
+  set.emit(requete("https://app.test/"));
+  assert.equal(readSet(set.close().directory).jeu.preuves.length, 1);
+});
+test("after close or abort every call is refused; abort never touches a closed set", () => {
+  const { set } = open();
+  const closed = set.close();
+  const calls = (writer: SetWriter) => [() => writer.writePlan(planInput), () => writer.writeContext(contextInput), () => writer.emit(requete("https://app.test/")),
+    () => writer.record(releveInput), () => writer.close()];
+  for (const call of calls(set)) assert.throws(call, /set is closed or aborted/);
+  set.abort();
+  set.abort();
+  assert.equal(readSet(closed.directory).jeu.id, closed.id);
+
+  const aborted = open();
+  aborted.set.abort();
+  aborted.set.abort();
+  for (const call of calls(aborted.set)) assert.throws(call, /set is closed or aborted/);
+  assert.deepEqual(readdirSync(join(aborted.directory, "jeux")), []);
+});
+test("a plan with a bad or duplicate name, or too few iterations, is refused with the field and never the value", () => {
+  const journey = planInput.parcours[0]!;
+  const profile = planInput.profils[0]!;
+  const cases: [PlanInput, RegExp][] = [
+    [{ ...planInput, profils: [{ ...profile, nom: "Secret Name" }] }, /plan\.profils\[0\]\.nom/],
+    [{ ...planInput, profils: [profile, profile] }, /plan\.profils\[1\]\.nom: duplicate/],
+    [{ ...planInput, parcours: [{ ...journey, id: "Secret_Name" }] }, /plan\.parcours\[0\]\.id/],
+    [{ ...planInput, parcours: [journey, journey] }, /plan\.parcours\[1\]\.id: duplicate/],
+    [{ ...planInput, parcours: [{ ...journey, etapes: [{ id: "secret--name", definition }] }] }, /plan\.parcours\[0\]\.etapes\[0\]\.id/],
+    [{ ...planInput, parcours: [{ ...journey, etapes: [journey.etapes[0]!, journey.etapes[0]!] }] }, /plan\.parcours\[0\]\.etapes\[1\]\.id: duplicate/],
+    [{ ...planInput, iterations: 0 }, /plan\.iterations/],
+    [{ ...planInput, iterations: 1.5 }, /plan\.iterations/],
+  ];
+  for (const [plan, pattern] of cases) {
+    const set = fresh();
+    assert.throws(() => set.writePlan(plan), (error: Error) => pattern.test(error.message) && !/secret/i.test(error.message), pattern.source);
+    set.writePlan(planInput); // a refused plan wrote nothing and did not count as the call
+  }
+  const twoJourneys = fresh();
+  twoJourneys.writePlan({ ...planInput, parcours: [journey, { id: "q", critique: false, etapes: [journey.etapes[0]!] }] }); // the same step id in two journeys is fine
+});
+test("an evidence that does not fit the plan is refused with the field and never the value, and writes nothing", () => {
+  const { directory, set } = open();
+  const base = requete("https://app.test/");
+  const refused = (change: Record<string, unknown>, pattern: RegExp) => {
+    const raw = { ...base, ...change } as RawEvidence;
+    assert.throws(() => set.emit(raw), (error: Error) => pattern.test(error.message) && !error.message.includes("secret"), pattern.source);
+  };
+  const scope = (parcours: string, etape: string) => ({ perimetre: { niveau: "etape", parcours, etape } });
+  const coord = (change: Record<string, unknown>) => ({ coord: { ...base.coord, ...change } });
+  refused(scope("secret-journey", "a"), /perimetre\.parcours/);
+  refused(scope("p", "secret-step"), /perimetre\.etape/);
+  refused(scope("q", "a"), /perimetre\.etape/); // step a belongs to p, not to q
+  refused(coord({ profil: "secret-profile" }), /coord\.profil/);
+  refused(coord({ passe: "secret-pass" }), /coord\.passe/);
+  for (const iteration of [0, 3, 1.5, "1"]) refused(coord({ iteration }), /coord\.iteration/);
+  for (const seq of [-1, 1.5, "1", null]) refused(coord({ seq }), /coord\.seq/);
+  refused({ validite: { expire_le: "secret-date" } }, /validite\.expire_le/);
+  refused({ validite: { expire_le: "2026-12-02T10:00:00Z" } }, /validite\.expire_le/);
+  refused({ validite: {} }, /validite\.expire_le/);
+  refused({ charge: { ...base.charge, statut: 200.5 } }, /reseau\.requete.*statut/); // prepare's own refusal
+  assert.equal(readFileSync(join(working(directory), "preuves.jsonl"), "utf8"), "");
+
+  set.emit({ ...base, ...coord({ profil: null, passe: null, iteration: null, seq: 0 }), validite: { expire_le: "2026-12-31" } } as RawEvidence);
+  set.emit({ type: "hote.dns", perimetre: { niveau: "service" }, coord: { profil: null, passe: null, iteration: 2, seq: 1 }, charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } });
+  const { jeu } = readSet(set.close().directory);
+  assert.deepEqual(jeu.preuves.map((evidence) => evidence.type), ["reseau.requete", "hote.dns"]);
+  assert.deepEqual(jeu.preuves[0]?.validite, { expire_le: "2026-12-31" });
+  assert.equal(jeu.preuves[1]?.validite, undefined);
+});
+test("an evidence and a relevé carry the envelope of their type and only their own keys", () => {
+  const { set } = open();
+  set.emit({ ...requete("https://app.test/"), stray: "secret", coord: { ...requete("https://app.test/").coord, stray: "secret" }, validite: { expire_le: "2026-12-31", stray: "secret" } } as RawEvidence);
+  set.record({ ...releveInput, stray: "secret", coord: { ...releveInput.coord, stray: "secret" }, perimetre: { ...step, stray: "secret" } } as ReleveInput);
+  const { jeu } = readSet(set.close().directory);
+  const [evidence] = jeu.preuves;
+  assert.deepEqual(Object.keys(jeu.releves[0]!).sort(), ["collecteur", "contexte", "coord", "id", "ignorees", "perimetre", "preuves", "schema", "statut", "version"]);
+  assert.deepEqual(jeu.releves[0]?.coord, releveInput.coord);
+  assert.deepEqual(jeu.releves[0]?.perimetre, step);
+  assert.deepEqual(evidence?.validite, { expire_le: "2026-12-31" });
+  assert.deepEqual(Object.keys(evidence!).sort(), ["charge", "contexte", "coord", "diffusion", "id", "methode", "observe_le", "perimetre", "provenance", "schema", "type", "validite"]);
+  assert.deepEqual(evidence?.coord, { profil: "chromium-froid", passe: "mesure", iteration: 1, seq: 1 });
+  assert.deepEqual([evidence?.provenance, evidence?.diffusion, evidence?.methode, evidence?.observe_le], ["mesure", "exportable", { collecteur: "reseau", version: 1 }, "2026-12-02T10:00:00.000Z"]);
+});
+test("a relevé that does not fit the plan is refused with the field and never the value", () => {
+  const { set } = open();
+  const refused = (change: Record<string, unknown>, pattern: RegExp) => {
+    const releve = { ...releveInput, ...change } as ReleveInput;
+    assert.throws(() => set.record(releve), (error: Error) => pattern.test(error.message) && !error.message.includes("secret"), pattern.source);
+  };
+  const coord = (change: Record<string, unknown>) => ({ coord: { ...releveInput.coord, ...change } });
+  refused({ collecteur: "secret collector" }, /collecteur/);
+  for (const field of ["version", "preuves", "ignorees"]) for (const value of [-1, 1.5, "1"]) refused({ [field]: value }, new RegExp(field));
+  refused({ statut: "secret-status" }, /statut/);
+  refused(coord({ profil: "secret-profile" }), /coord\.profil/);
+  refused(coord({ passe: "secret-pass" }), /coord\.passe/);
+  refused(coord({ iteration: 3 }), /coord\.iteration/);
+  refused({ perimetre: { niveau: "etape", parcours: "p", etape: "secret-step" } }, /perimetre\.etape/);
+  refused({ perimetre: { niveau: "etape", parcours: "secret-journey", etape: "a" } }, /perimetre\.parcours/);
+  refused({ perimetre: { niveau: "parcours", parcours: "p" } }, /perimetre\.niveau/);
+  set.record({ ...releveInput, ...coord({ profil: null, passe: null, iteration: null }), perimetre: { niveau: "service" }, statut: "ignore", preuves: 0, ignorees: 3 });
+  const { jeu } = readSet(set.close().directory);
+  assert.deepEqual(jeu.releves.map((releve) => releve.perimetre), [{ niveau: "service" }]);
+  assert.deepEqual(jeu.releves[0]?.coord, { profil: null, passe: null, iteration: null });
+});
+test("an evidence already written is not written again", () => {
+  const { directory, set } = open();
+  const first = set.emit(requete("https://app.test/"));
+  assert.equal(set.emit(requete("https://app.test/")), first);
+  assert.notEqual(set.emit(requete("https://app.test/", 2)), first);
+  assert.equal(lines(join(working(directory), "preuves.jsonl")).length, 2);
+});
+test("a canary is reported with the file and the line where the final content holds it", () => {
+  const leakOf = (build: (set: SetWriter) => void) => {
+    const directory = tmp();
+    const set = fresh(directory, ["4821300977", "camille-martin"]);
+    build(set);
+    let leak: unknown;
+    try { set.close(); } catch (error) { leak = error; }
+    assert.ok(leak instanceof CanaryLeak);
+    assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+    assert.throws(() => set.close(), /set is closed or aborted/);
+    return leak;
+  };
+  const plan = (id: string): PlanInput => ({ ...planInput, parcours: [{ id, critique: true, etapes: [{ id: "a", definition }] }] });
+  const through = (build: (set: SetWriter) => void) => (set: SetWriter) => { set.writePlan(planInput); set.writeContext(contextInput); build(set); };
+  const inUrl = leakOf(through((set) => { set.emit(requete("https://app.test/ok", 1)); set.emit(requete("https://app.test/x/camille-martin", 2)); }));
+  assert.deepEqual([inUrl.canari, inUrl.fichier, inUrl.ligne, inUrl.message], [1, "preuves.jsonl", 2, "canary 1 found in preuves.jsonl line 2"]);
+  const inPlan = leakOf((set) => { set.writePlan(plan("camille-martin")); set.writeContext(contextInput); });
+  assert.deepEqual([inPlan.canari, inPlan.fichier, inPlan.ligne], [1, "plan.json", 1]);
+  const inContext = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...contextInput, outil: "camille-MARTIN" }); });
+  assert.deepEqual([inContext.canari, inContext.fichier, inContext.ligne], [1, "contextes.jsonl", 1]);
+  const inBoth = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...contextInput, outil: "4821300977 and camille-martin" }); });
+  assert.deepEqual([inBoth.canari, inBoth.fichier, inBoth.ligne], [0, "contextes.jsonl", 1]); // the lowest rank of the line
+  const inReleve = leakOf(through((set) => { set.record(releveInput); set.record({ ...releveInput, collecteur: "camille-martin" }); }));
+  assert.deepEqual([inReleve.canari, inReleve.fichier, inReleve.ligne], [1, "releves.jsonl", 2]);
+});
+test("closing a set whose id already exists keeps the existing directory and deletes the working one", () => {
+  const directory = tmp();
+  const build = () => { const { set } = open(directory); set.emit(requete("https://app.test/")); return set.close(); };
+  const first = build();
+  const second = build();
+  assert.deepEqual(second, first);
+  assert.deepEqual(readdirSync(join(directory, "jeux")), [basename(first.directory)]);
+  assert.equal(readSet(second.directory).jeu.id, first.id);
+});
+test("the working directory is named at random and the jeux directory is created when missing", () => {
+  const directory = join(tmp(), "nested", ".constat");
+  const first = open(directory);
+  assert.match(readdirSync(join(directory, "jeux"))[0]!, /^\.en-cours-[0-9a-f]{8}$/);
+  const second = fresh(directory);
+  assert.equal(readdirSync(join(directory, "jeux")).length, 2);
+  first.set.abort();
+  second.abort();
+});
+test("every file holds canonical records, one per line, and the index ties them together", () => {
+  const closed = write().set.close();
+  const read = (file: string) => readFileSync(join(closed.directory, file), "utf8");
+  for (const file of readdirSync(closed.directory)) {
+    const text = read(file);
+    assert.ok(text === "" || text.endsWith("\n"), file);
+    for (const line of lines(join(closed.directory, file))) assert.equal(canonicalize(JSON.parse(line)), line, file);
+  }
+  assert.equal(read("preuves.interne.jsonl"), "");
+  assert.equal(lines(join(closed.directory, "plan.json")).length, 1);
+  const index = JSON.parse(read("index.json"));
+  const ids = (file: string) => lines(join(closed.directory, file)).map((line) => JSON.parse(line).id);
+  assert.deepEqual(index, { schema: "evidence/v1", plan: ids("plan.json")[0], contextes: ids("contextes.jsonl"),
+    racines: { releves: rootOf(ids("releves.jsonl")), preuves: rootOf(ids("preuves.jsonl")), preuves_internes: rootOf([]) } });
+  assert.equal(hashOf(index), closed.id);
+  const { jeu } = readSet(closed.directory);
+  assert.equal(jeu.contextes[0]?.plan, jeu.plan.id);
+  for (const record of [...jeu.preuves, ...jeu.releves]) assert.equal(record.contexte, jeu.contextes[0]?.id);
+});
+test("a canary written escaped in JSON (quote, backslash) is found as well", () => {
+  const canaries = ['quote"canary', "back\\slash-canary"];
+  for (const [rank, outil] of canaries.entries()) {
+    const directory = tmp();
+    const set = fresh(directory, canaries);
+    set.writePlan(planInput);
+    set.writeContext({ ...contextInput, outil: `tool ${canaries[rank]}` });
+    assert.throws(() => set.close(), (error: unknown) => error instanceof CanaryLeak && error.canari === rank && error.fichier === "contextes.jsonl" && error.ligne === 1);
+    assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+  }
+});
+test("the token key is drawn at random when absent", () => {
+  const build = () => {
+    const directory = tmp();
+    const set = openSet({ directory, now });
+    set.writePlan(planInput);
+    set.writeContext(contextInput);
+    set.emit(requete("https://app.test/a/4821300977"));
+    return set.close();
+  };
+  assert.notEqual(build().id, build().id);
+});
+test("the token key is never written", () => {
+  const key = randomBytes(32);
+  const closed = write({ tokenKey: key, urls: ["https://app.test/a/4821300977"] }).set.close();
+  const text = readdirSync(closed.directory).map((file) => readFileSync(join(closed.directory, file), "utf8")).join("\n");
+  for (const form of [key.toString("hex"), key.toString("base64"), key.toString("base64url")]) assert.ok(!text.includes(form), form);
+});
+
+test("readSet refuses an index of another schema or without the shape of an index", () => {
+  const closed = write().set.close();
+  const file = join(closed.directory, "index.json");
+  const index = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, canonicalize({ ...index, schema: "evidence/v2" }) + "\n");
+  assert.throws(() => readSet(closed.directory), /index\.json: schema is not evidence\/v1/);
+  writeFileSync(file, canonicalize({ ...index, racines: null }) + "\n");
+  assert.throws(() => readSet(closed.directory), /index\.json: malformed/);
+  writeFileSync(file, "[]\n");
+  assert.throws(() => readSet(closed.directory), /index\.json: schema is not evidence\/v1/);
+});
+test("readSet gives the id of the index, whatever the directory is called, and keeps the order of the files", () => {
+  const urls = ["https://app.test/zzz.js", "https://app.test/mmm.js", "https://app.test/aaa.js", "https://app.test/bbb.js", "https://app.test/yyy.js"];
+  const closed = write({ urls }).set.close();
+  const renamed = join(closed.directory, "..", "renamed");
+  renameSync(closed.directory, renamed);
+  const { jeu } = readSet(renamed);
+  assert.equal(jeu.id, closed.id);
+  assert.deepEqual(jeu.preuves.map((evidence) => evidence.coord.seq), [1, 2, 3, 4, 5]);
+  assert.notDeepEqual(jeu.preuves.map((evidence) => evidence.id), jeu.preuves.map((evidence) => evidence.id).sort()); // the file order is not the id order
+});
+test("readSet names the file of a plan, a context or a line that does not match", () => {
+  const first = write().set.close();
+  const plan = join(first.directory, "plan.json");
+  writeFileSync(plan, readFileSync(plan, "utf8").replace('"iterations":1', '"iterations":2'));
+  assert.throws(() => readSet(first.directory), /plan\.json line 1: id does not match content/);
+
+  const second = write().set.close();
+  writeFileSync(join(second.directory, "contextes.jsonl"), "");
+  assert.throws(() => readSet(second.directory), /contextes\.jsonl: ids do not match index\.json/);
+
+  const third = write().set.close();
+  const file = join(third.directory, "releves.jsonl");
+  writeFileSync(file, "{not json\n");
+  assert.throws(() => readSet(third.directory), /releves\.jsonl line 1: not valid JSON/);
+  writeFileSync(file, "[]\n");
+  assert.throws(() => readSet(third.directory), /releves\.jsonl line 1: id does not match content/);
+});
+test("readSet refuses a plan file that holds two records", () => {
+  const closed = write().set.close();
+  const file = join(closed.directory, "plan.json");
+  writeFileSync(file, readFileSync(file, "utf8").repeat(2));
+  assert.throws(() => readSet(closed.directory), /plan\.json: expected exactly one record/);
+});
+test("readSet checks the root of the internal evidence too", () => {
+  const closed = write().set.close();
+  const record = { schema: "evidence/v1", type: "x.y" };
+  writeFileSync(join(closed.directory, "preuves.interne.jsonl"), canonicalize({ ...record, id: contentId(record) }) + "\n");
+  assert.throws(() => readSet(closed.directory), /preuves\.interne\.jsonl: root does not match index\.json/);
+});
+test("readSet does not need the newline after the last record", () => {
+  const closed = write().set.close();
+  const file = join(closed.directory, "preuves.jsonl");
+  writeFileSync(file, readFileSync(file, "utf8").trimEnd());
+  assert.equal(readSet(closed.directory).jeu.preuves.length, 2);
+});
+test("readSet refuses a plan that is not the one of the index", () => {
+  const closed = write().set.close();
+  const file = join(closed.directory, "plan.json");
+  const plan = JSON.parse(readFileSync(file, "utf8"));
+  const other = { ...plan, iterations: 2 };
+  writeFileSync(file, canonicalize({ ...other, id: contentId(other) }) + "\n");
+  assert.throws(() => readSet(closed.directory), /plan\.json: id does not match index\.json/);
+});
+
+function writeByHand(types: string[]) {
+  const directory = tmp();
+  const sealed = <T extends object>(record: T) => ({ ...record, id: contentId(record) });
+  const plan = sealed({ schema: "evidence/v1", profils: [], parcours: [], iterations: 1 });
+  const context = sealed({ schema: "evidence/v1", plan: plan.id, debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: {}, navigateur: null,
+    environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: [], canaris: 0 } });
+  const preuves = types.map((type, seq) => sealed({ schema: "evidence/v1", type, provenance: "mesure", contexte: context.id, coord: { profil: null, passe: null, iteration: null, seq },
+    perimetre: { niveau: "service" }, methode: { collecteur: "x", version: 1 }, observe_le: "2026-12-02T10:00:00.000Z", diffusion: "exportable", charge: {} }));
+  const index = { schema: "evidence/v1", plan: plan.id, contextes: [context.id], racines: { releves: rootOf([]), preuves: rootOf(preuves.map((evidence) => evidence.id)), preuves_internes: rootOf([]) } };
+  const jsonl = (records: object[]) => records.map((record) => canonicalize(record) + "\n").join("");
+  writeFileSync(join(directory, "plan.json"), jsonl([plan]));
+  writeFileSync(join(directory, "contextes.jsonl"), jsonl([context]));
+  writeFileSync(join(directory, "releves.jsonl"), "");
+  writeFileSync(join(directory, "preuves.jsonl"), jsonl(preuves));
+  writeFileSync(join(directory, "preuves.interne.jsonl"), "");
+  writeFileSync(join(directory, "index.json"), jsonl([index]));
+  return directory;
+}
+test("an unknown evidence type is ignored with a warning", () => {
+  const { jeu, avertissements } = readSet(writeByHand(["x.y", "x.y"]));
+  assert.equal(jeu.preuves.length, 0);
+  assert.deepEqual(avertissements, ['unknown evidence type "x.y": 2 records ignored']);
+});
+test("unknown evidence types are warned about in the order of their names, and known ones are kept", () => {
+  const { jeu, avertissements } = readSet(writeByHand(["z.z", "hote.dns", "x.y", "toString", "x.y"]));
+  assert.deepEqual(jeu.preuves.map((evidence) => evidence.type), ["hote.dns"]);
+  assert.deepEqual(avertissements, ['unknown evidence type "toString": 1 records ignored', 'unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 records ignored']);
+});

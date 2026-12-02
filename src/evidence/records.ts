@@ -5,6 +5,15 @@ export const SCHEMA = "evidence/v1";
 export const REFERENCE_PROFILE = "chromium-froid";
 export const WARM_PROFILE = "chromium-chaud";
 
+/** What a journey, a step, a profile or a collector may be called: it reaches the disk through no field class. */
+export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+// The six files of a set, in the order the kernel searches them for canaries.
+export const FILES = {
+  plan: "plan.json", contextes: "contextes.jsonl", releves: "releves.jsonl",
+  preuves: "preuves.jsonl", preuves_internes: "preuves.interne.jsonl", index: "index.json",
+} as const;
+
 export type Scope =
   | { niveau: "service" }
   | { niveau: "parcours"; parcours: string }
@@ -60,6 +69,9 @@ export type Evidence = {
   methode: { collecteur: string; version: number }; observe_le: string; validite?: { expire_le: string };
   diffusion: "exportable" | "interne"; charge: Record<string, unknown>;
 };
+
+/** index.json: the id of a set is the hash of this record. */
+export type Index = { schema: typeof SCHEMA; plan: Id; contextes: Id[]; racines: { releves: Id; preuves: Id; preuves_internes: Id } };
 
 export type EvidenceSet = { id: Id; plan: Plan; contextes: Context[]; releves: Releve[]; preuves: Evidence[] };
 
