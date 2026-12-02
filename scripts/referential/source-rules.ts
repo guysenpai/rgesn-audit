@@ -6,7 +6,7 @@ import { familySequence, ficheSequence, plainText, type Segment } from "./fiches
 import type { PriorityListEntry } from "./lists.ts";
 import { REFERENCE_POPPLER } from "./pdf.ts";
 import type { SheetCriterion } from "./spreadsheet.ts";
-import { compareIds, firstDivergence } from "./text.ts";
+import { compareIds, describeMissing, firstDivergence } from "./text.ts";
 
 export type KnownGaps = {
   cibles: { id: string; fiche: string; tableur: string }[];
@@ -193,7 +193,7 @@ export function checkTextInPdf(referential: Referential, segments: Segment[]): s
     const plain = plainText(segment);
     // Inclusion sees an altered text, hyphens included.
     for (const text of texts) {
-      if (!plain.includes(text)) errors.push(`${where}: text not found in the PDF: "${text.slice(0, 80)}"`);
+      if (!plain.includes(text)) errors.push(`${where}: text not found in the PDF: ${describeMissing(text, plain)}`);
     }
     // The comparison in order sees a removed, moved or repeated text.
     const divergence = firstDivergence(plain, sequence.join(" "));

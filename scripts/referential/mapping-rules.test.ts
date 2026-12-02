@@ -20,9 +20,26 @@ const mapping = (exigences: Mapping["exigences"], a_decouper = ["3.5"]): Mapping
 test("rule 9 finds citations and suggests the typographic apostrophe", () => {
   assert.deepEqual(m.checkCitations(mapping({ "6.3": [req("6.3/a")] }), ref), []);
   const bad = req("6.3/a", { citations: [{ section: "moyen_de_test", texte: "dans la déclaration d'écoconception" }] });
-  assert.match(m.checkCitations(mapping({ "6.3": [bad] }), ref).join(), /6\.3\/a.*use ’ \(U\+2019\) instead of '/);
+  assert.match(m.checkCitations(mapping({ "6.3": [bad] }), ref).join(), /6\.3\/a.*the section has: "dans la déclaration d’écoconception"/);
   const wrongSection = req("6.3/a", { citations: [{ section: "mise_en_oeuvre", texte: "Documenter les protocoles" }] });
   assert.match(m.checkCitations(mapping({ "6.3": [wrongSection] }), ref).join(), /6\.3\/a.*mise_en_oeuvre/);
+});
+test("rule 9 shows the text of the section when only apostrophes, spaces or accent encoding differ", () => {
+  const citing = (texte: string, section = "moyen_de_test") => m.checkCitations(mapping({ "6.3": [req("6.3/a", { citations: [{ section, texte }] })] }), ref).join();
+  assert.match(citing("Documenter  les protocoles"), /the section has: "Documenter les protocoles"/);
+  assert.match(citing(`Documenter${String.fromCharCode(0xa0)}les protocoles`), /the section has: "Documenter les protocoles"/);
+  assert.match(citing("dans la déclaration".normalize("NFD")), /the section has: "dans la déclaration"/);
+  // The other way round: the PDF sometimes has a straight apostrophe where a writer types the typographic one.
+  const straight = { criteres: [crit("6.3", { intitule: "N/A si le service n'inclut pas de phase d’inférence" })], familles: [] } as unknown as Referential;
+  const typed = req("6.3/a", { portee: [{ section: "intitule", texte: "le service n’inclut pas" }] });
+  assert.match(m.checkCitations(mapping({ "6.3": [typed] }), straight).join(), /the section has: "le service n'inclut pas"/);
+});
+test("rule 9 says where a citation stops matching, and rejects one that cuts a word", () => {
+  const citing = (texte: string) => m.checkCitations(mapping({ "6.3": [req("6.3/a", { citations: [{ section: "moyen_de_test", texte }] })] }), ref).join();
+  assert.match(citing("Documenter les protocoles utilisés"), /not found in moyen_de_test: "Documenter les protocoles utilisés" \(differs after "Documenter les protocoles "\)/);
+  assert.match(citing("Documenter les proto"), /6\.3\/a: citation cuts a word in moyen_de_test: "Documenter les proto"/);
+  assert.match(citing("ocumenter les protocoles"), /cuts a word/);
+  assert.equal(citing("les protocoles dans la déclaration d’écoconception."), "");
 });
 test("rule 10: every criterion outside a_decouper has requirements with citations", () => {
   assert.match(m.checkCompleteness(mapping({ "6.3": [req("6.3/a")] }), ref).join(), /3\.3/);

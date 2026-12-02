@@ -69,5 +69,5 @@ test("rule 8 finds every text in the fresh PDF text and reports a hand edit", ()
   const ref = { criteres: [crit], familles: [] } as unknown as Referential;
   assert.deepEqual(r.checkTextInPdf(ref, [segment]), []);
   const edited = { ...crit, sections: { ...crit.sections, objectif: [{ type: "paragraphe", texte: "Un texte corrigé." }] } } as Criterion;
-  assert.match(r.checkTextInPdf({ ...ref, criteres: [edited] }, [segment]).join(), /1\.1: text not found in the PDF: "Un texte corrigé\."/);
+  assert.match(r.checkTextInPdf({ ...ref, criteres: [edited] }, [segment]).join(), /1\.1: text not found in the PDF: "Un texte corrigé\." \(differs after "Un texte "\)/);
 });

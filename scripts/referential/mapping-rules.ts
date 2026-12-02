@@ -4,6 +4,7 @@ import type { CheckDefinition } from "../../src/checks/registry.ts";
 import { REQUIREMENT_ID } from "../../src/referential/mapping.ts";
 import type { Excerpt, Mapping, Provenance, Referential, Requirement, SectionName } from "../../src/referential/types.ts";
 import { sectionText } from "./blocks.ts";
+import { describeMissing, normalizeText } from "./text.ts";
 
 export type CoverageRow = { nature: Provenance; outillage: "etablit" | "propose" | "aucun"; exigences: number };
 
@@ -15,7 +16,23 @@ const allRequirements = (mapping: Mapping): [criterionId: string, requirement: R
   Object.entries(mapping.exigences).flatMap(([criterionId, requirements]) =>
     requirements.map((requirement): [string, Requirement] => [criterionId, requirement]));
 
-/** Rule 9: every excerpt is found word for word in the section it names. */
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+// What a hand-typed citation most often gets wrong: the apostrophe, the spaces and the encoding of accents.
+// The text of a section is already normalized, so folding it keeps its length.
+const fold = (text: string): string => normalizeText(text).replaceAll("’", "'");
+
+/** True when `text` occurs in `source` at least once without cutting a word at either end. */
+function occursOnWordBoundaries(source: string, text: string): boolean {
+  for (let at = source.indexOf(text); at !== -1; at = source.indexOf(text, at + 1)) {
+    const end = at + text.length;
+    const cutsStart = at > 0 && WORD_CHARACTER.test(source[at - 1]!) && WORD_CHARACTER.test(text[0]!);
+    const cutsEnd = end < source.length && WORD_CHARACTER.test(source[end]!) && WORD_CHARACTER.test(text.at(-1)!);
+    if (!cutsStart && !cutsEnd) return true;
+  }
+  return false;
+}
+
+/** Rule 9: every excerpt is found word for word in the section it names, and cuts no word. */
 export function checkCitations(mapping: Mapping, referential: Referential): string[] {
   const errors: string[] = [];
   for (const [criterionId, requirement] of allRequirements(mapping)) {
@@ -36,9 +53,13 @@ export function checkCitations(mapping: Mapping, referential: Referential): stri
       if (source === undefined) {
         errors.push(`${requirement.id}: ${kind} names an unknown section "${section}"`);
       } else if (!source.includes(texte)) {
-        // A straight apostrophe typed by hand is the most likely slip: the PDF uses ’ almost everywhere.
-        const hint = texte.includes("'") && source.includes(texte.replaceAll("'", "’")) ? " (use ’ (U+2019) instead of ')" : "";
-        errors.push(`${requirement.id}: ${kind} not found in ${section}: "${texte.slice(0, 80)}"${hint}`);
+        const folded = fold(texte);
+        const at = fold(source).indexOf(folded);
+        const detail = at === -1 ? describeMissing(texte, source)
+          : `"${texte.slice(0, 80)}" (the section has: "${source.slice(at, at + folded.length)}")`;
+        errors.push(`${requirement.id}: ${kind} not found in ${section}: ${detail}`);
+      } else if (!occursOnWordBoundaries(source, texte)) {
+        errors.push(`${requirement.id}: ${kind} cuts a word in ${section}: "${texte.slice(0, 80)}"`);
       }
     }
   }
