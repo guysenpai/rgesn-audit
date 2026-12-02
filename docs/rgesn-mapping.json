@@ -1,11 +1,10 @@
 {
   "rgesn": "rgesn@2024",
-  "mapping_rev": 1,
+  "mapping_rev": 2,
   "retires": [],
   "a_decouper": [
     "1.1",
     "1.2",
-    "1.3",
     "1.4",
     "1.5",
     "1.6",
@@ -53,7 +52,6 @@
     "5.7",
     "5.8",
     "6.1",
-    "6.2",
     "6.4",
     "6.5",
     "6.6",
@@ -81,6 +79,38 @@
     "9.7"
   ],
   "exigences": {
+    "1.3": [
+      {
+        "id": "1.3/referent-identifie",
+        "citations": [
+          {
+            "section": "moyen_de_test",
+            "texte": "Vérifier les noms du ou des référents et les certifications ou qualifications obtenues."
+          }
+        ],
+        "portee": [],
+        "nature": "declaration",
+        "maille": "service",
+        "publication": false,
+        "seuils": [],
+        "checks": []
+      },
+      {
+        "id": "1.3/contact-publie",
+        "citations": [
+          {
+            "section": "moyen_de_test",
+            "texte": "Le critère est validé si un contact (nominal ou générique) est précisé dans la déclaration d’écoconception du service ou tout autre document public aisément accessible."
+          }
+        ],
+        "portee": [],
+        "nature": "declaration",
+        "maille": "service",
+        "publication": true,
+        "seuils": [],
+        "checks": []
+      }
+    ],
     "3.3": [
       {
         "id": "3.3/ipv6",
@@ -162,6 +192,64 @@
         "checks": []
       }
     ],
+    "6.2": [
+      {
+        "id": "6.2/cache-navigateur",
+        "citations": [
+          {
+            "section": "moyen_de_test",
+            "texte": "Pour valider ce critère, un mécanisme de cache côté utilisateur est mis en place, quand la solution est pertinente."
+          },
+          {
+            "section": "moyen_de_test",
+            "texte": "accéder à plusieurs reprises au service et vérifier si les contenus sont récupérés à partir du cache plutôt que du serveur."
+          }
+        ],
+        "portee": [
+          {
+            "section": "intitule",
+            "texte": "dont il a le contrôle"
+          },
+          {
+            "section": "mise_en_oeuvre",
+            "texte": "Le critère 6.2 traite du cache côté client."
+          }
+        ],
+        "nature": "mesure",
+        "profils": [
+          "chromium-chaud"
+        ],
+        "maille": "etape",
+        "publication": false,
+        "seuils": [
+          {
+            "nom": "contenus-juges",
+            "nature": "interprete",
+            "justification": "La fiche demande un cache « quand la solution est pertinente », sans dire pour quels contenus. Constat juge les feuilles de style, les scripts, les images et les polices servis par un hôte sous contrôle du service : lors d'un nouvel accès, ils doivent venir du cache du navigateur, au besoin après revalidation. Les documents HTML et les réponses d'API ne sont pas jugés."
+          }
+        ],
+        "checks": []
+      },
+      {
+        "id": "6.2/strategie-cache-documentee",
+        "citations": [
+          {
+            "section": "moyen_de_test",
+            "texte": "Expliciter dans la déclaration d’écoconception du service la stratégie de cache frontend, y compris son optimisation au regard du type de contenu, du contexte d’application et des scénarios d’usage."
+          },
+          {
+            "section": "mise_en_oeuvre",
+            "texte": "La stratégie de cache doit être adaptée au contexte d’application, au type de contenus (images, fichiers CSS, JavaScript, etc.) qui sont transférés fréquemment depuis le serveur vers le client et au scénario d’usage."
+          }
+        ],
+        "portee": [],
+        "nature": "declaration",
+        "maille": "service",
+        "publication": true,
+        "seuils": [],
+        "checks": []
+      }
+    ],
     "6.3": [
       {
         "id": "6.3/compression-texte",
@@ -184,7 +272,13 @@
         "nature": "mesure",
         "maille": "etape",
         "publication": false,
-        "seuils": [],
+        "seuils": [
+          {
+            "nom": "fichiers-texte",
+            "nature": "interprete",
+            "justification": "La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. Constat juge toute réponse textuelle servie par un hôte sous contrôle du service : types MIME text/*, JavaScript, JSON, XML et SVG. Une réponse sans corps, ou lue dans le cache, n'est pas jugée."
+          }
+        ],
         "checks": []
       }
     ]
