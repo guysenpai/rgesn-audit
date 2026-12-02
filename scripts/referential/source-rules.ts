@@ -19,7 +19,7 @@ const EXPECTED_TOTAL_WEIGHT = 100.25;
 const EXPECTED_CRITERIA = 78;
 const EXPECTED_APPLICABLE_TO_ALL = 18;
 // How the reference extraction cuts the text. To update with the produced file when the extraction changes.
-const EXPECTED_STRUCTURE = { paragraphe: 476, liste: 58, elements: 196, tableau: 4, lignes: 42, metiers: 220 };
+const EXPECTED_STRUCTURE = { paragraphe: 471, liste: 58, elements: 196, tableau: 4, lignes: 42, metiers: 220 };
 
 /** File name → sha256, from the table of docs/rgesn/README.md. */
 export function readPinnedHashes(readme: string): Map<string, string> {

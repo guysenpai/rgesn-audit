@@ -12,6 +12,18 @@ const BULLET = /^(\s*[•-]\s+)\S/;
 const TABLE_GAP = /\S {3,}\S/;
 const ENDS_PARAGRAPH = /[.:?!]$/;
 
+/**
+ * A line ending with . ? or ! closes its paragraph. After a colon the sentence may go on:
+ * in lower case, or inside a parenthesis still open (« (source : » then « Electricity Maps) »).
+ */
+function continuesParagraph(lines: string[], next: string): boolean {
+  const last = lines.at(-1)!.trimEnd();
+  if (!ENDS_PARAGRAPH.test(last)) return true;
+  if (!last.endsWith(":")) return false;
+  const text = lines.join(" ");
+  return text.lastIndexOf("(") > text.lastIndexOf(")") || /^\p{Ll}/u.test(next.trimStart());
+}
+
 export function parseBlocks(lines: string[]): Block[] {
   const open: OpenBlock[] = [];
   for (const line of lines) {
@@ -30,7 +42,7 @@ export function parseBlocks(lines: string[]): Block[] {
       open.push({ kind: "table", rows: [line] });
     } else if (current?.kind === "list" && indent >= current.items.at(-1)!.textColumn) {
       current.items.at(-1)!.lines.push(line);
-    } else if (current?.kind === "paragraph" && !ENDS_PARAGRAPH.test(current.lines.at(-1)!.trimEnd())) {
+    } else if (current?.kind === "paragraph" && continuesParagraph(current.lines, line)) {
       current.lines.push(line);
     } else {
       open.push({ kind: "paragraph", lines: [line] });

@@ -3,7 +3,24 @@ import assert from "node:assert/strict";
 import type { Block } from "../../src/referential/types.ts";
 import { blockTexts, parseBlocks, sectionText } from "./blocks.ts";
 
-test("paragraph lines join until a line ends with . : ? or !", () => {
+test("after a colon the paragraph goes on in lower case or inside a parenthesis, and stops otherwise", () => {
+  assert.deepEqual(parseBlocks([
+    "Publier un bilan visant a minima les indicateurs suivants :",
+    "émissions de GES, consommation d’eau.",
+  ]), [{ type: "paragraphe", texte: "Publier un bilan visant a minima les indicateurs suivants : émissions de GES, consommation d’eau." }]);
+  assert.deepEqual(parseBlocks([
+    "Choisir un pays avec une électricité bas carbone (source :",
+    "Electricity Maps). Dans la mesure du possible.",
+  ]), [{ type: "paragraphe", texte: "Choisir un pays avec une électricité bas carbone (source : Electricity Maps). Dans la mesure du possible." }]);
+  assert.deepEqual(parseBlocks([
+    "Support des formats d’image (WebP, AVIF) selon les navigateurs web :",
+    "Une étude de Greenspector compare les formats.",
+  ]), [
+    { type: "paragraphe", texte: "Support des formats d’image (WebP, AVIF) selon les navigateurs web :" },
+    { type: "paragraphe", texte: "Une étude de Greenspector compare les formats." },
+  ]);
+});
+test("paragraph lines join until a line ends with . ? or !, or with a colon before a new sentence", () => {
   assert.deepEqual(parseBlocks([
     "Le critère est validé si les requêtes utilisent un mécanisme",
     "au niveau du frontend. Brotli ou GZIP sont",

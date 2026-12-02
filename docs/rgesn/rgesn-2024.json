@@ -1466,11 +1466,7 @@
         "objectif": [
           {
             "type": "paragraphe",
-            "texte": "L’obsolescence du logiciel commercialisé avec un équipement lié à un service numérique (par exemple :"
-          },
-          {
-            "type": "paragraphe",
-            "texte": "système d’exploitation, logiciel d’objet connecté, assistants vocaux…) rend souvent l’équipement inutilisable, alors que sa durée de vie pourrait être prolongée si le logiciel était maintenu plus longtemps. Cela revêt une importance particulière dans le contexte du développement de l'internet des objets (IoT), caractérisé par des équipements connectés nécessitant une maintenance continue pour garantir leur fonctionnement optimal, leur sécurité et leur interopérabilité. L’objectif est donc de limiter la contribution à l’obsolescence des équipements liés au service en assurant la disponibilité de mises à jour correctives tout au long de leur durée de vie prévue."
+            "texte": "L’obsolescence du logiciel commercialisé avec un équipement lié à un service numérique (par exemple : système d’exploitation, logiciel d’objet connecté, assistants vocaux…) rend souvent l’équipement inutilisable, alors que sa durée de vie pourrait être prolongée si le logiciel était maintenu plus longtemps. Cela revêt une importance particulière dans le contexte du développement de l'internet des objets (IoT), caractérisé par des équipements connectés nécessitant une maintenance continue pour garantir leur fonctionnement optimal, leur sécurité et leur interopérabilité. L’objectif est donc de limiter la contribution à l’obsolescence des équipements liés au service en assurant la disponibilité de mises à jour correctives tout au long de leur durée de vie prévue."
           }
         ],
         "mise_en_oeuvre": [
@@ -2698,15 +2694,7 @@
           },
           {
             "type": "paragraphe",
-            "texte": "Si le service numérique unicast qui ne peut pas gérer de multiples définitions vidéo pour un même contenu, choisir la plus faible définition possible sans que cela altère sa compréhension ou l’expérience utilisateur :"
-          },
-          {
-            "type": "paragraphe",
-            "texte": "définition vidéo de 720p pouvant être portée à 1080p pour un contenu difficilement lisible (par exemple :"
-          },
-          {
-            "type": "paragraphe",
-            "texte": "vidéos avec du texte dans une petite police de caractères)."
+            "texte": "Si le service numérique unicast qui ne peut pas gérer de multiples définitions vidéo pour un même contenu, choisir la plus faible définition possible sans que cela altère sa compréhension ou l’expérience utilisateur : définition vidéo de 720p pouvant être portée à 1080p pour un contenu difficilement lisible (par exemple : vidéos avec du texte dans une petite police de caractères)."
           }
         ],
         "moyen_de_test": [
@@ -3794,11 +3782,7 @@
         "mise_en_oeuvre": [
           {
             "type": "paragraphe",
-            "texte": "Sélectionner un hébergeur transparent sur son empreinte environnementale et ayant des engagements environnementaux pour la réduire. Une ACV est recommandée, ou a minima, la publication des indicateurs suivants : émissions de GES (market-based et location-based), consommation énergétique, en eau, en ressources abiotiques (minérales/métalliques).Plus précisément, l’hébergeur devra avoir pris des engagements pour minimiser son empreinte environnementale, visant a minima les indicateurs suivants :"
-          },
-          {
-            "type": "paragraphe",
-            "texte": "émissions de GES (market-based et location-based), consommation énergétique, en eau, en ressources abiotiques (minérales/métalliques). Afin de vérifier les engagements environnementaux pris par l’hébergeur, ceux-ci devront se baser sur des cadres ou normes existantes, spécifiquement :"
+            "texte": "Sélectionner un hébergeur transparent sur son empreinte environnementale et ayant des engagements environnementaux pour la réduire. Une ACV est recommandée, ou a minima, la publication des indicateurs suivants : émissions de GES (market-based et location-based), consommation énergétique, en eau, en ressources abiotiques (minérales/métalliques).Plus précisément, l’hébergeur devra avoir pris des engagements pour minimiser son empreinte environnementale, visant a minima les indicateurs suivants : émissions de GES (market-based et location-based), consommation énergétique, en eau, en ressources abiotiques (minérales/métalliques). Afin de vérifier les engagements environnementaux pris par l’hébergeur, ceux-ci devront se baser sur des cadres ou normes existantes, spécifiquement :"
           },
           {
             "type": "liste",
@@ -4089,11 +4073,7 @@
         "mise_en_oeuvre": [
           {
             "type": "paragraphe",
-            "texte": "Privilégier un hébergeur dont les serveurs sont situés dans un pays avec une électricité bas carbone (source :"
-          },
-          {
-            "type": "paragraphe",
-            "texte": "Electricity Maps). Dans la mesure du possible, il est également pertinent de privilégier un hébergeur qui soit proche des utilisateurs ou des activités identifiées (cela ne correspond pas à adopter les technologies Edge Computing mais à choisir un centre de données proche des utilisateurs)."
+            "texte": "Privilégier un hébergeur dont les serveurs sont situés dans un pays avec une électricité bas carbone (source : Electricity Maps). Dans la mesure du possible, il est également pertinent de privilégier un hébergeur qui soit proche des utilisateurs ou des activités identifiées (cela ne correspond pas à adopter les technologies Edge Computing mais à choisir un centre de données proche des utilisateurs)."
           }
         ],
         "moyen_de_test": [
