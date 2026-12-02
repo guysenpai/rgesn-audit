@@ -90,12 +90,11 @@ test("a confirmation does not touch a requirement that is not waiting", () => {
 const C = { parcours: "q", etape: "c" };
 const runWith = (checks: readonly Check[], req: Requirement, jeu: EvidenceSet) =>
   evaluateRequirement(req, { jeu, checks, configuration: jeu.contextes[0]!.configuration, date_evaluation: "2026-12-02" });
-// stub@1, which also proposes non_conforme on a statut 203 and sans_objet on a statut 204.
+// stub@1, which also proposes non_conforme on a statut 203.
 const proposing: Check = { ...stubCheck, run: (input) => {
   const outcome = stubCheck.run(input);
   const statuts = input.preuves.map((evidence) => evidence.charge.statut);
   if (statuts.includes(203)) return { ...outcome, issue: "non_conforme", force: "propose", motifs: [{ code: "ko", sujet: null }] };
-  if (statuts.includes(204)) return { ...outcome, issue: "sans_objet", force: "propose", motifs: [{ code: "a_verifier", sujet: null }] };
   return outcome;
 } };
 const atStep = (constats: readonly Finding[], etape: string, check = "stub@1") =>
@@ -177,12 +176,10 @@ test("a contradicted proposal points at the first proposal of the proposed verdi
   assert.deepEqual([confirmed.check, confirmed.preuves, confirmed.issue, confirmed.force, confirmed.remediation], ["declaration@1", [proof.id], "conforme", "etabli", null]);
   assert.deepEqual(resultat.contradictions, [{ nature: "proposition_contredite", cellule: froid(B), retenu: confirmed.id, ecarte: atStep(constats, "b").id }]);
 });
-test("with no proposal of the proposed verdict, a contradicted proposal points at the first proposal", () => {
-  const s = makeSet(); s.relevesOk(); s.requete(A, { statut: 204 }); s.requete(B, { statut: 204 });
-  s.declaration("declaration.confirmation", { exigence: "9.1/stub", decision: "non_conforme", proposition: STUB_FINGERPRINT }, "2027-01-01");
-  const { resultat, constats } = runWith([proposing], MEASURED, s.build());
-  assert.deepEqual([resultat.etat, resultat.verdict], ["evalue", "non_conforme"]);
-  assert.deepEqual(resultat.contradictions, [{ nature: "proposition_contredite", cellule: froid(A), retenu: constats.at(-1)!.id, ecarte: atStep(constats, "a").id }]);
+test("a check may not propose sans_objet: nothing to judge is not a verdict to confirm", () => {
+  const empty: Check = { ...stubCheck, run: (input) => ({ ...stubCheck.run(input), issue: "sans_objet", force: "propose" }) };
+  const s = makeSet(); s.relevesOk(); s.requete(A);
+  assert.throws(() => runWith([empty], MEASURED, s.build()), /stub@1.*proposed sans_objet/);
 });
 test("a confirmation adds its one contradiction after those of the cells, takes no part in them, and leaves the coverage alone", () => {
   const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B, { statut: 202 });

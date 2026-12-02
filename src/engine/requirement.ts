@@ -96,6 +96,8 @@ function evidenceFor(check: Check, jeu: EvidenceSet, cell: Cell, iteration: numb
 function refuseOutcome(check: Check, outcome: CheckOutcome, received: readonly Evidence[]) {
   const refuse = (reason: string) => new Error(`${check.id}: ${reason}`);
   if (outcome.issue === "conforme" && outcome.force === "etabli" && !check.canEstablishConforme) throw refuse("established conforme, which this check can only propose");
+  // sans_objet says there is nothing to judge: it is not a verdict a human could confirm.
+  if (outcome.issue === "sans_objet" && outcome.force === "propose") throw refuse("proposed sans_objet, which is never a proposal");
   for (const { code } of outcome.motifs) if (!check.motifs.includes(code)) throw refuse(`motif ${JSON.stringify(code)} is not one of its motifs`);
   const ids = new Set(received.map((evidence) => evidence.id));
   for (const id of outcome.preuves) if (!ids.has(id)) throw refuse(`cites evidence ${id}, which it did not receive`);
@@ -236,8 +238,8 @@ function confirm(decision: Decision, proposals: readonly Finding[], confirmation
   if (confirmation.proposition !== decision.empreinte_proposition) return { decision, confirmation: { preuve, statut: "proposition_modifiee" }, contradictions: [] };
   if (confirmation.expired) return { decision, confirmation: { preuve, statut: "echue" }, contradictions: [] };
   const finding = seal(confirmation.finding);
-  // The discarded finding must be one the confirmation contradicts: the first proposal of the proposed verdict, else the first proposal.
-  const overridden = proposals.find(({ issue }) => issue === decision.verdict_propose) ?? proposals[0];
+  // The discarded finding is one the confirmation contradicts: the first proposal of the proposed verdict.
+  const overridden = proposals.find(({ issue }) => issue === decision.verdict_propose);
   const contradicted = overridden !== undefined && OPPOSED[confirmation.decision] === decision.verdict_propose;
   return {
     decision: settled("evalue", confirmation.decision, "declaration"), confirmation: { preuve, statut: "retenue" }, finding,

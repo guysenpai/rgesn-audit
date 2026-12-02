@@ -176,7 +176,7 @@ test("a requirement that cites a check not given is an error naming both", () =>
   assert.throws(() => run(makeSet().build(), []), /9\.1\/stub.*stub@1/);
 });
 test("what a check returns is checked where it enters", () => {
-  const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B);
+  const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B); s.requete(C); // conforme everywhere: forced to propose, it proposes no sans_objet
   const dns = s.hote("hote.dns", DNS); // a type the check does not read: it never receives it
   const jeu = s.build();
   const returning = (outcome: Partial<CheckOutcome>, canEstablishConforme = true): Check =>
