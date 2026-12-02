@@ -23,12 +23,17 @@ const NOTE_7_CRITERIA = 55;
 
 const sha256 = (path: string): string => createHash("sha256").update(readFileSync(path)).digest("hex");
 
+/** The two official files with their sha256, as the produced file records them. */
+export function readSources(): Referential["sources"] {
+  return [PATHS.pdf, PATHS.xlsx].map((path) => ({ fichier: basename(path), sha256: sha256(path) }));
+}
+
 /** Reads both sources and returns the referential, or the errors of the first failing group of rules. */
 export function extractReferential(): { referential: Referential | null; errors: string[] } {
   const failed = (errors: string[]) => ({ referential: null, errors });
 
   // Rule 1: the sources are the pinned ones.
-  const sources = [PATHS.pdf, PATHS.xlsx].map((path) => ({ fichier: basename(path), sha256: sha256(path) }));
+  const sources = readSources();
   const pinned = rules.readPinnedHashes(readFileSync(PATHS.readme, "utf8"));
   const hashErrors = rules.checkSourceHashes(pinned, new Map(sources.map((source) => [source.fichier, source.sha256])));
   if (hashErrors.length > 0) return failed(hashErrors);
@@ -62,7 +67,7 @@ export function extractReferential(): { referential: Referential | null; errors:
       priorite: row.priorite,
       difficulte: row.difficulte,
       cible: fiche.cible,
-      applicable_a_tous: fiche.cible.startsWith("Applicable"), // the prefix also covers the typo of fiche 4.1
+      applicable_a_tous: rules.isApplicableToAll(fiche.cible),
       metiers: fiche.metiers,
       sections: fiche.sections,
       note_7: note7.includes(fiche.id),

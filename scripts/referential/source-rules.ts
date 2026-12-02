@@ -2,10 +2,10 @@
 // Every rule returns its errors; an empty list means the rule passes.
 import { WEIGHTS, type Criterion, type Priority, type Referential } from "../../src/referential/types.ts";
 import { blockTexts } from "./blocks.ts";
-import { plainText, type Segment } from "./fiches.ts";
+import { familySequence, ficheSequence, plainText, type Segment } from "./fiches.ts";
 import type { PriorityListEntry } from "./lists.ts";
 import type { SheetCriterion } from "./spreadsheet.ts";
-import { compareIds } from "./text.ts";
+import { compareIds, firstDivergence } from "./text.ts";
 
 export type KnownGaps = {
   cibles: { id: string; fiche: string; tableur: string }[];
@@ -36,6 +36,13 @@ export function checkSourceHashes(pinned: Map<string, string>, actual: Map<strin
     if (expected === undefined) errors.push(`${file}: no pinned sha256 in docs/rgesn/README.md`);
     else if (expected !== hash) errors.push(`${file}: sha256 ${hash} differs from pinned ${expected}`);
   }
+  return errors;
+}
+
+/** Rule 1 replayed in CI: the sources are still the pinned ones, and the produced file records them as they are. */
+export function checkRecordedSources(recorded: Referential["sources"], actual: Referential["sources"], pinned: Map<string, string>): string[] {
+  const errors = checkSourceHashes(pinned, new Map(actual.map((source) => [source.fichier, source.sha256])));
+  if (JSON.stringify(recorded) !== JSON.stringify(actual)) errors.push("sources: the produced file does not record the sha256 of the files in docs/rgesn/");
   return errors;
 }
 
@@ -109,6 +116,9 @@ export function checkPriorityCounts(criteria: { priorite: Priority }[]): string[
   return errors;
 }
 
+/** A cible that excludes no service. The prefix also covers the typo of fiche 4.1. */
+export const isApplicableToAll = (cible: string): boolean => cible.startsWith("Applicable");
+
 /** Rule 6: exactly 18 criteria are applicable to all services. */
 export function checkApplicableToAll(criteria: { applicable_a_tous: boolean }[]): string[] {
   const count = criteria.filter((criterion) => criterion.applicable_a_tous).length;
@@ -131,27 +141,64 @@ export function checkSheetMetadata(criteria: Criterion[], sheet: SheetCriterion[
   return errors;
 }
 
-/** Rule 8: every text of the produced file is found in the freshly extracted text of its fiche or family page. */
+/** Rule 7: the fields the extraction derives still follow from the id and the cible. */
+export function checkDerivedFields(criteria: Criterion[]): string[] {
+  const errors: string[] = [];
+  for (const criterion of criteria) {
+    if (criterion.famille !== Number(criterion.id.split(".")[0])) {
+      errors.push(`${criterion.id}: famille ${criterion.famille} does not match the id`);
+    }
+    if (criterion.applicable_a_tous !== isApplicableToAll(criterion.cible)) {
+      errors.push(`${criterion.id}: applicable_a_tous is ${criterion.applicable_a_tous}, the cible is "${criterion.cible}"`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Rule 8: the produced file holds the text of every fiche and family page of the PDF, in order,
+ * all of it and nothing else. The loops follow the PDF, so an entry missing from the file is seen.
+ */
 export function checkTextInPdf(referential: Referential, segments: Segment[]): string[] {
   const errors: string[] = [];
-  const check = (where: string, segment: Segment | undefined, texts: string[]) => {
-    if (segment === undefined) {
-      errors.push(`${where}: not found in the PDF`);
-      return;
-    }
+  const sameList = (what: string, inFile: (string | number)[], inPdf: (string | number)[]) => {
+    if (inFile.join() !== inPdf.join()) errors.push(`${what}: the file has [${inFile.join(", ")}], the PDF has [${inPdf.join(", ")}]`);
+  };
+  const compare = (where: string, segment: Segment, texts: string[], sequence: string[]) => {
     const plain = plainText(segment);
+    // Inclusion sees an altered text, hyphens included.
     for (const text of texts) {
       if (!plain.includes(text)) errors.push(`${where}: text not found in the PDF: "${text.slice(0, 80)}"`);
     }
+    // The comparison in order sees a removed, moved or repeated text.
+    const divergence = firstDivergence(plain, sequence.join(" "));
+    if (divergence !== null) errors.push(`${where}: differs from the PDF: ${divergence}`);
   };
-  for (const criterion of referential.criteres) {
-    const segment = segments.find((s) => s.kind === "fiche" && s.id === criterion.id);
+
+  const fiches = segments.filter((segment) => segment.kind === "fiche");
+  const families = segments.filter((segment) => segment.kind === "famille");
+  sameList("criteria", referential.criteres.map((criterion) => criterion.id), fiches.map((segment) => segment.id));
+  sameList("families", referential.familles.map((family) => family.numero), families.map((segment) => segment.numero));
+  for (const segment of fiches) {
+    const criterion = referential.criteres.find((c) => c.id === segment.id);
+    if (criterion === undefined) continue; // reported by sameList
+    if (criterion.pages.join() !== segment.pages.join()) {
+      errors.push(`${segment.id}: pages ${criterion.pages.join("-")}, the PDF has ${segment.pages.join("-")}`);
+    }
     const sectionTexts = Object.values(criterion.sections).flat().flatMap(blockTexts);
-    check(criterion.id, segment, [criterion.intitule, criterion.cible, ...criterion.metiers, ...sectionTexts]);
+    compare(segment.id, segment, [criterion.intitule, criterion.cible, ...criterion.metiers, ...sectionTexts], ficheSequence(criterion));
   }
-  for (const family of referential.familles) {
-    const segment = segments.find((s) => s.kind === "famille" && s.numero === family.numero);
-    check(`family ${family.numero}`, segment, [family.intitule, ...family.introduction.flatMap(blockTexts)]);
+  for (const segment of families) {
+    const family = referential.familles.find((f) => f.numero === segment.numero);
+    if (family === undefined) continue; // reported by sameList
+    compare(`family ${segment.numero}`, segment, [family.intitule, ...family.introduction.flatMap(blockTexts)], familySequence(family));
   }
   return errors;
+}
+
+/** Rule 8: `note_7` of the produced file follows note 7 of the PDF. */
+export function checkNote7(criteria: Criterion[], note7: string[]): string[] {
+  return criteria
+    .filter((criterion) => criterion.note_7 !== note7.includes(criterion.id))
+    .map((criterion) => `${criterion.id}: note_7 is ${criterion.note_7}, note 7 of the PDF says ${!criterion.note_7}`);
 }

@@ -1,7 +1,7 @@
 // Cuts the PDF pages into fiches and family introductions, then parses them (ADR-002 D2, D3).
 // Page numbers and line patterns are fixed because the PDF is pinned by its sha256.
 import type { Block, Criterion, Family, SectionName } from "../../src/referential/types.ts";
-import { parseBlocks } from "./blocks.ts";
+import { blockTexts, parseBlocks } from "./blocks.ts";
 import { joinLines, normalizeText } from "./text.ts";
 
 export type Segment =
@@ -98,6 +98,20 @@ export function parseFamily(segment: Extract<Segment, { kind: "famille" }>): Fam
   if (!heading) throw new Error(`family ${segment.numero}: heading not found on page ${segment.page}`);
   const introduction: Block[] = parseBlocks(segment.lines.slice(headingAt + 1));
   return { numero: segment.numero, intitule: normalizeText(heading[2]!), introduction };
+}
+
+/** A fiche as its texts in page order, with the labels and headings that parsing takes out. */
+export function ficheSequence(fiche: Pick<Criterion, "id" | "intitule" | "cible" | "metiers" | "sections">): string[] {
+  const sections = Object.entries(SECTION_HEADINGS).flatMap(([heading, name]) => {
+    const texts = fiche.sections[name].flatMap(blockTexts);
+    return texts.length > 0 ? [heading, ...texts] : [];
+  });
+  return [fiche.id, fiche.intitule, "Cible :", fiche.cible, "Métiers concernés :", fiche.metiers.join(","), ...sections];
+}
+
+/** A family page as its texts in page order. */
+export function familySequence(family: Family): string[] {
+  return [String(family.numero), family.intitule, ...family.introduction.flatMap(blockTexts)];
 }
 
 /** The whole text of a segment as one normalized string: what rule 8 searches in. */

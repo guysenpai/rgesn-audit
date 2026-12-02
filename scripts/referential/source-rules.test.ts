@@ -64,7 +64,7 @@ test("rule 7 compares priority and difficulty with the spreadsheet", () => {
 });
 test("rule 8 finds every text in the fresh PDF text and reports a hand edit", () => {
   const segment: Segment = { kind: "fiche", id: "1.1", pages: [20, 20], lines: ["1.1 Titre ?", "   Cible : Tous", "Métiers concernés : Dev", "OBJECTIF", "Un texte", "sur deux lignes."] };
-  const crit = { id: "1.1", intitule: "Titre ?", cible: "Tous", metiers: ["Dev"],
+  const crit = { id: "1.1", intitule: "Titre ?", cible: "Tous", metiers: ["Dev"], pages: [20, 20],
     sections: { objectif: [{ type: "paragraphe", texte: "Un texte sur deux lignes." }], mise_en_oeuvre: [], moyen_de_test: [], pour_aller_plus_loin: [] } } as unknown as Criterion;
   const ref = { criteres: [crit], familles: [] } as unknown as Referential;
   assert.deepEqual(r.checkTextInPdf(ref, [segment]), []);

@@ -1,28 +1,71 @@
 // Groups the CI rules of ADR-002 D7 into reports, one per rule.
+import { readFileSync } from "node:fs";
 import type { CheckDefinition } from "../../src/checks/registry.ts";
 import { validateMapping } from "../../src/referential/mapping.ts";
 import type { Mapping, Referential } from "../../src/referential/types.ts";
-import type { Segment } from "./fiches.ts";
+import { PATHS, readSources } from "./build.ts";
+import { segmentPages, type Segment } from "./fiches.ts";
+import { parseNote7, parsePriorityLists, type PriorityListEntry } from "./lists.ts";
 import * as mappingRules from "./mapping-rules.ts";
+import { readPdfPages } from "./pdf.ts";
 import * as rules from "./source-rules.ts";
-import type { SheetCriterion } from "./spreadsheet.ts";
+import { readSheetCriteria, type SheetCriterion } from "./spreadsheet.ts";
 
 export type RuleReport = { rule: string; errors: string[] };
 
-/** Rules 7 and 8: the committed referential against the spreadsheet and the freshly extracted PDF text. */
-export function verifySources(referential: Referential, sheet: SheetCriterion[], segments: Segment[]): RuleReport[] {
+/** What the committed referential is compared with: the sources as they are now. */
+export type SourceFacts = {
+  sources: Referential["sources"];
+  pinned: Map<string, string>;
+  sheet: SheetCriterion[];
+  knownGaps: rules.KnownGaps;
+  segments: Segment[];
+  note7: string[];
+  priorityLists: PriorityListEntry[];
+};
+
+/** Reads the sources with the installed pdftotext, whatever its version. */
+export function readSourceFacts(): SourceFacts {
+  const pages = readPdfPages(PATHS.pdf);
+  return {
+    sources: readSources(),
+    pinned: rules.readPinnedHashes(readFileSync(PATHS.readme, "utf8")),
+    sheet: readSheetCriteria(PATHS.xlsx),
+    knownGaps: JSON.parse(readFileSync(PATHS.gaps, "utf8")) as rules.KnownGaps,
+    segments: segmentPages(pages),
+    note7: parseNote7(pages),
+    priorityLists: parsePriorityLists(pages),
+  };
+}
+
+/**
+ * Rules 7 and 8: the committed referential against the sources. Rules 1 to 6 are replayed on it,
+ * because CI never runs the extraction. Rule 7 needs no pdftotext; rule 8 reads the PDF with the installed one.
+ */
+export function verifySources(referential: Referential, facts: SourceFacts): RuleReport[] {
   const criteria = referential.criteres;
+  const sheet = facts.sheet;
   return [
     {
       rule: "7",
       errors: [
-        ...rules.checkSheetMetadata(criteria, sheet),
+        ...rules.checkRecordedSources(referential.sources, facts.sources, facts.pinned),
         ...rules.checkSameIds(criteria.map((criterion) => criterion.id), sheet.map((row) => row.id)),
+        ...rules.checkTitles(criteria, sheet),
+        ...rules.checkSheetMetadata(criteria, sheet),
         ...rules.checkPriorityCounts(criteria),
         ...rules.checkApplicableToAll(criteria),
+        ...rules.checkDerivedFields(criteria),
       ],
     },
-    { rule: "8", errors: rules.checkTextInPdf(referential, segments) },
+    {
+      rule: "8",
+      errors: [
+        ...rules.checkTextInPdf(referential, facts.segments),
+        ...rules.checkNote7(criteria, facts.note7),
+        ...rules.checkKnownGaps(rules.computeGaps(criteria, sheet, facts.priorityLists), facts.knownGaps),
+      ],
+    },
   ];
 }
 
