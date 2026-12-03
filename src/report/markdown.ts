@@ -158,7 +158,9 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   // A proposed na has no finding behind it: the reasons of the proposal that no bullet above shows get one of their own.
   const shownMotifs = new Set(shown.flatMap(({ motifs }) => motifs.map((motif) => JSON.stringify(motif))));
   const proposalLines = motifLines("Service", result.motifs_proposition.filter((motif) => !shownMotifs.has(JSON.stringify(motif))));
-  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines, ...result.contradictions.map((contradiction) => contradictionLine(contradiction, context)), ...readings];
+  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines,
+    // The sentences name no cell, so what repeats from one step or iteration to the next is said once.
+    ...new Set(result.contradictions.map((contradiction) => contradictionLine(contradiction, context))), ...readings];
   if (bullets.length > 0) blocks.push(bullets.join("\n"));
 
   const publication = publicationOf(result, context);

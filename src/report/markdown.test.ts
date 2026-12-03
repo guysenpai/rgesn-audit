@@ -156,6 +156,20 @@ test("one iteration: the bullet does not name it", () => {
   assert.ok(render(s).text.includes("- Parcours `p`, étape `a`, profil `chromium-froid` : requête en HTTP\n"));
 });
 
+test("identical contradiction bullets of a requirement are printed once, in the order of first appearance", () => {
+  const s = makeSet({ iterations: 2 }); s.relevesOk();
+  for (const cell of [A, B]) { s.requete({ ...cell, iteration: 1 }, { url: "http://app.test/x" }); s.requete({ ...cell, iteration: 2 }, { url: "https://app.test/ok" }); }
+  hostsOf(s, ["app.test"]);
+  s.declaration("declaration.reponse", { exigence: "3.3/https" }, "2027-01-01"); // conforme, against the measure: a contradiction in each step
+  const { evaluation, text } = render(s);
+  assert.equal(evaluation.criteres.flatMap(({ exigences }) => exigences).find(({ exigence }) => exigence === "3.3/https")!.contradictions.length, 4);
+  const told = requirementSection(text, "3.3/https").split("\n").filter((line) => line.startsWith("- Instabilité") || line.startsWith("- Contradiction"));
+  assert.deepEqual(told, [
+    "- Instabilité : les itérations de cette étape ne donnent pas le même résultat. Le résultat non conforme est retenu.",
+    "- Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue.",
+  ]);
+});
+
 test("the bullets follow the plan, steps then iterations, not the order of the hashes", () => {
   const s = makeSet({ iterations: 2, parcours: [{ id: "q", critique: true, etapes: ["b", "a"] }, { id: "p", critique: false, etapes: ["c"] }] }); s.relevesOk();
   for (const [parcours, etape, iterations] of [["p", "c", [1]], ["q", "a", [1, 2]], ["q", "b", [1, 2]]] as const) for (const iteration of iterations) s.requete({ parcours, etape, iteration }, { url: "http://app.test/x" });
