@@ -1,8 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { ACCOUNT, startWitness } from "./server.ts";
 
@@ -84,20 +83,25 @@ test("the list script asks for the record with the e-mail address in the query, 
 test("the session cookie is the one the audit expects", async () => assert.equal((await get(`/api/salaries/${ACCOUNT.id}`)).headers.get("set-cookie"), "session=s-4821300977; HttpOnly"));
 test("only GET is answered", async () => assert.equal((await get("/", { method: "POST" })).status, 404));
 
-// The entry file is the only place that fixes the port, so the test needs the real one: it is skipped when something else holds it.
-const portBusy = await new Promise<boolean>((resolve) => {
-  const probe = createServer().once("error", () => resolve(true));
-  probe.listen(8787, "127.0.0.1", () => probe.close(() => resolve(false)));
-});
-test("the entry file prints the URL on port 8787 and serves the home page", { skip: portBusy && "port 8787 is busy" }, async () => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL("./start.ts", import.meta.url))], { stdio: ["ignore", "pipe", "inherit"] });
+const entry = fileURLToPath(new URL("./start.ts", import.meta.url));
+test("the entry file serves on the port named by PORT and prints its URL", async () => {
+  const child = spawn(process.execPath, [entry], { env: { ...process.env, PORT: "0" }, stdio: ["ignore", "pipe", "inherit"] });
   const exited = once(child, "exit");
   try {
     const [printed] = await Promise.race([once(child.stdout, "data"), exited.then(() => assert.fail("the entry file exited before printing its URL"))]);
-    assert.equal(String(printed).trim(), "http://127.0.0.1:8787");
-    assert.equal((await fetch("http://127.0.0.1:8787/")).status, 200);
+    const url = String(printed).trim();
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.notEqual(new URL(url).port, "8787", "PORT=0 asks for a free port, not the default one");
+    assert.equal((await fetch(url + "/")).status, 200);
   } finally {
     child.kill();
     await exited;
   }
 });
+for (const port of ["abc", "-1", "65536", "80.5", ""]) {
+  test(`the entry file refuses PORT=${JSON.stringify(port)} with one line and a failure status`, () => {
+    const done = spawnSync(process.execPath, [entry], { env: { ...process.env, PORT: port }, encoding: "utf8", timeout: 3000 });
+    assert.deepEqual([done.status, done.stdout], [1, ""]);
+    assert.match(done.stderr, /^[^\n]*PORT[^\n]*\n$/);
+  });
+}
