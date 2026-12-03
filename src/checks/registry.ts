@@ -1,6 +1,8 @@
 // Registry of checks (ADR-002 D7). A TypeScript module of the tool, not data of the mapping.
 import type { CheckInput, CheckOutcome } from "../engine/types.ts";
 import type { Provenance } from "../referential/types.ts";
+import { cacheNouvelAcces } from "./cache-nouvel-acces.ts";
+import { compressionTexte } from "./compression-texte.ts";
 
 export type CheckDefinition = {
   id: string; // "compression-texte@1"
@@ -13,5 +15,4 @@ export type CheckDefinition = {
 
 export type Check = CheckDefinition & { run(input: CheckInput): CheckOutcome };
 
-/** Empty until the first check exists. */
-export const CHECKS: readonly Check[] = [];
+export const CHECKS: readonly Check[] = [compressionTexte, cacheNouvelAcces];
