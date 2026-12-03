@@ -6,7 +6,8 @@ import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
 import { DATE, FILES, NAME, SCHEMA } from "./records.ts";
 import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
-import { evidenceType, prepare } from "./types.ts";
+import { evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
+import type { Placement } from "./types.ts";
 
 export type KernelOptions = { directory: string; canaries?: readonly string[]; now?: () => Date; tokenKey?: Buffer };
 
@@ -72,11 +73,19 @@ function checkScope(plan: Plan, scope: Releve["perimetre"]) {
   if (!journey.etapes.some((candidate) => candidate.id === scope.etape)) throw refuse("perimetre.etape", "not in the plan");
 }
 
-function checkCoord(plan: Plan, coord: Releve["coord"]) {
-  if (coord.profil !== null && !plan.profils.some((profile) => profile.nom === coord.profil)) throw refuse("coord.profil", "not in the plan");
-  if (coord.passe !== null && coord.passe !== "mesure") throw refuse("coord.passe", 'not null or "mesure"');
-  if (coord.iteration !== null && !(Number.isSafeInteger(coord.iteration) && coord.iteration >= 1 && coord.iteration <= plan.iterations)) {
-    throw refuse("coord.iteration", "not null or an integer from 1 to the iterations of the plan");
+// An evidence the engine cannot place in a cell would be in the set and judged nowhere: the placement of its type says which coordinates it needs.
+function checkCoord(plan: Plan, coord: Releve["coord"], placement: Placement) {
+  if (placement === "declaration") {
+    for (const field of ["profil", "passe", "iteration"] as const) if (coord[field] !== null) throw refuse(`coord.${field}`, "not null, as a declaration is nowhere in the plan");
+    return;
+  }
+  const isProfile = plan.profils.some((profile) => profile.nom === coord.profil);
+  if (!isProfile && !(placement === "service" && coord.profil === null)) throw refuse("coord.profil", placement === "service" ? "not null or in the plan" : "not in the plan");
+  if (coord.passe !== "mesure") throw refuse("coord.passe", 'not "mesure"');
+  if (placement === "service" && coord.iteration !== null) throw refuse("coord.iteration", "not null, as the service is measured outside the iterations");
+  const { iteration } = coord;
+  if (placement === "cell" && !(typeof iteration === "number" && Number.isSafeInteger(iteration) && iteration >= 1 && iteration <= plan.iterations)) {
+    throw refuse("coord.iteration", "not an integer from 1 to the iterations of the plan");
   }
 }
 
@@ -162,9 +171,14 @@ export function openSet(options: KernelOptions): SetWriter {
       const state = started("emit");
       const type = evidenceType(raw.type);
       const { perimetre, charge } = prepare(raw, tokenize);
+      const placement = placementOf(type);
       checkScope(state.plan, raw.perimetre);
-      checkCoord(state.plan, raw.coord);
+      checkCoord(state.plan, raw.coord, placement);
       if (!isCount(raw.coord.seq)) throw refuse("coord.seq", "not a non-negative integer");
+      // The engine refuses a declaration without an expiry: such a set must not close.
+      if ((placement === "declaration") !== (raw.validite !== undefined)) {
+        throw refuse("validite", placement === "declaration" ? "missing, which a declaration must carry" : "carried by an evidence that is not a declaration");
+      }
       if (raw.validite !== undefined && !(typeof raw.validite?.expire_le === "string" && DATE.test(raw.validite.expire_le))) {
         throw refuse("validite.expire_le", "not a date written YYYY-MM-DD");
       }
@@ -189,8 +203,8 @@ export function openSet(options: KernelOptions): SetWriter {
         if (!isCount(input[field])) throw refuse(field, "not a non-negative integer");
       }
       if (!STATUSES.includes(input.statut)) throw refuse("statut", "not ok, echec or ignore");
-      checkCoord(state.plan, input.coord);
       checkScope(state.plan, input.perimetre);
+      checkCoord(state.plan, input.coord, placementOfReleve(input.collecteur, input.perimetre.niveau));
       const releve = withId<Omit<Releve, "id">>({
         schema: SCHEMA, contexte: state.contextId, collecteur: input.collecteur, version: input.version,
         coord: { profil: input.coord.profil, passe: input.coord.passe, iteration: input.coord.iteration },

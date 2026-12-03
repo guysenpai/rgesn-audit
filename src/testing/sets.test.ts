@@ -61,7 +61,7 @@ test("requests sit in a step and an iteration; host and declaration evidence at 
     { methode: "GET", url: "https://app.test/x", url_jetons: [], type_ressource: "Script", statut: 200, protocole: "h2", type_mime: "text/javascript", encodage: "gzip",
       origine: "reseau", octets_transferes: 100, octets_decodes: 300, entetes: {} }]);
   const host = s.hote("hote.tls", { hote: "app.test", port: 443, protocole: "TLSv1.3" });
-  assert.deepEqual([host.coord, host.perimetre, host.validite], [{ profil: "chromium-froid", passe: null, iteration: null, seq: 1 }, { niveau: "service" }, undefined]);
+  assert.deepEqual([host.coord, host.perimetre, host.validite], [{ profil: "chromium-froid", passe: "mesure", iteration: null, seq: 1 }, { niveau: "service" }, undefined]);
   const answer = s.declaration("declaration.reponse", { exigence: "9.2/declare" }, "2027-01-01");
   const confirmation = s.declaration("declaration.confirmation", { exigence: "9.2/declare" }, "2027-02-01");
   const declared = { exigence: "9.2/declare", decision: "conforme", justification: "j", par: "p", le: "2026-11-20" };

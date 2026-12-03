@@ -4,7 +4,7 @@ import { contentId, hashOf, rootOf } from "../evidence/canonical.ts";
 import type { Id } from "../evidence/canonical.ts";
 import { REFERENCE_PROFILE, SCHEMA, WARM_PROFILE } from "../evidence/records.ts";
 import type { Context, Coord, Evidence, EvidenceSet, Index, Plan, Releve, Scope } from "../evidence/records.ts";
-import { evidenceType } from "../evidence/types.ts";
+import { evidenceType, placementOfReleve } from "../evidence/types.ts";
 import type { Criterion, Priority, Requirement } from "../referential/types.ts";
 
 export type CellRef = { profil?: string; parcours: string; etape: string; iteration?: number }; // defaults: "chromium-froid", 1
@@ -57,10 +57,12 @@ export function makeSet(spec: SetSpec = {}) {
     return evidence;
   }
 
+  // At the service, the coordinates of the collector's evidence, as the kernel requires: a declaration's are null, a host's are of the measure pass.
   function releve(collecteur: string, statut: Releve["statut"], cell: CellRef | { profil: string } = { profil: REFERENCE_PROFILE }): Releve {
     const where: Pick<Releve, "coord" | "perimetre"> = "parcours" in cell
       ? { coord: { profil: cell.profil ?? REFERENCE_PROFILE, passe: "mesure", iteration: cell.iteration ?? 1 }, perimetre: { niveau: "etape", parcours: cell.parcours, etape: cell.etape } }
-      : { coord: { profil: cell.profil, passe: null, iteration: null }, perimetre: { niveau: "service" } };
+      : { coord: placementOfReleve(collecteur, "service") === "declaration" ? { profil: null, passe: null, iteration: null } : { profil: cell.profil, passe: "mesure", iteration: null },
+        perimetre: { niveau: "service" } };
     const record = withId<Omit<Releve, "id">>({ schema: SCHEMA, contexte: context.id, collecteur, version: 1, ...where, statut, preuves: 0, ignorees: 0 });
     releves.set(record.id, record);
     return record;
@@ -74,7 +76,7 @@ export function makeSet(spec: SetSpec = {}) {
         { niveau: "ressource", parcours: cell.parcours, etape: cell.etape, ressource: `${full.methode} ${full.url}` }, full);
     },
     hote(type: "hote.dns" | "hote.tls", charge: Record<string, unknown>, profil = REFERENCE_PROFILE): Evidence {
-      return add(type, { profil, passe: null, iteration: null, seq: nextSeq(profil) }, { niveau: "service" }, charge);
+      return add(type, { profil, passe: "mesure", iteration: null, seq: nextSeq(profil) }, { niveau: "service" }, charge);
     },
     declaration(type: "declaration.reponse" | "declaration.confirmation", charge: Record<string, unknown>, expire_le: string): Evidence {
       const defaults = type === "declaration.reponse" ? ANSWER : CONFIRMATION;

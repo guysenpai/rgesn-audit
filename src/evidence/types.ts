@@ -95,6 +95,21 @@ export const EVIDENCE_TYPES: Readonly<Record<string, EvidenceType>> = Object.fre
   [reseauRequete, hoteDns, hoteTls, declarationReponse, declarationConfirmation].map((type) => [type.type, type]),
 ));
 
+/**
+ * Where the evidence of a type sits (ADR-001 D2): a resource in a cell, at one iteration of the measure pass; a host in the measure pass,
+ * outside any iteration, for one profile or for all; a declaration nowhere in the plan, and it alone carries an expiry (validite).
+ */
+export type Placement = "cell" | "service" | "declaration";
+export const placementOf = ({ niveau, provenance }: Pick<EvidenceType, "niveau" | "provenance">): Placement =>
+  (provenance === "declaration" ? "declaration" : niveau === "ressource" ? "cell" : "service");
+
+/** A relevé sits where the evidence it vouches for does: in a step, like a cell's; at the service, like its collector's service evidence. */
+export function placementOfReleve(collecteur: string, niveau: "service" | "etape"): Placement {
+  if (niveau === "etape") return "cell";
+  const own = Object.values(EVIDENCE_TYPES).find((type) => type.collecteur === collecteur && type.niveau === "service");
+  return own === undefined ? "service" : placementOf(own);
+}
+
 // An underscore is not valid in a hostname by RFC 952 but is in real names that browsers accept. Non-ASCII hosts arrive in punycode.
 const HOSTNAME = /^[a-z0-9._-]+$/;
 const IPV6_LITERAL = /^\[[0-9a-f:.]+\]$/;

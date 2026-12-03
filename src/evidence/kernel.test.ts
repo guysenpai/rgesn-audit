@@ -179,31 +179,41 @@ test("an evidence that does not fit the plan is refused with the field and never
   refused(coord({ passe: "secret-pass" }), /coord\.passe/);
   for (const iteration of [0, 3, 1.5, "1"]) refused(coord({ iteration }), /coord\.iteration/);
   for (const seq of [-1, 1.5, "1", null]) refused(coord({ seq }), /coord\.seq/);
-  refused({ validite: { expire_le: "secret-date" } }, /validite\.expire_le/);
-  refused({ validite: { expire_le: "2026-12-02T10:00:00Z" } }, /validite\.expire_le/);
-  refused({ validite: {} }, /validite\.expire_le/);
+  // Only a declaration carries an expiry (final wave, A1): its form is checked on one.
+  const declared = { type: "declaration.reponse", perimetre: { niveau: "service" }, coord: { profil: null, passe: null, iteration: null, seq: 1 },
+    charge: { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" } };
+  refused({ ...declared, validite: { expire_le: "secret-date" } }, /validite\.expire_le/);
+  refused({ ...declared, validite: { expire_le: "2026-12-02T10:00:00Z" } }, /validite\.expire_le/);
+  refused({ ...declared, validite: {} }, /validite\.expire_le/);
   refused({ charge: { ...base.charge, statut: 200.5 } }, /reseau\.requete.*statut/); // prepare's own refusal
   assert.equal(readFileSync(join(working(directory), "preuves.jsonl"), "utf8"), "");
 
-  set.emit({ ...base, ...coord({ profil: null, passe: null, iteration: null, seq: 0 }), validite: { expire_le: "2026-12-31" } } as RawEvidence);
-  set.emit({ type: "hote.dns", perimetre: { niveau: "service" }, coord: { profil: null, passe: null, iteration: 2, seq: 1 }, charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } });
+  set.emit({ ...base, ...coord({ seq: 0 }) } as RawEvidence);
+  set.emit({ ...declared, validite: { expire_le: "2026-12-31" } } as RawEvidence);
+  set.emit({ type: "hote.dns", perimetre: { niveau: "service" }, coord: { profil: null, passe: "mesure", iteration: null, seq: 1 }, charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } });
   const { jeu } = readSet(set.close().directory);
   const byType = (type: string) => jeu.preuves.find((evidence) => evidence.type === type);
-  assert.equal(jeu.preuves.length, 2);
-  assert.deepEqual(byType("reseau.requete")?.validite, { expire_le: "2026-12-31" });
+  assert.equal(jeu.preuves.length, 3);
+  assert.deepEqual(byType("declaration.reponse")?.validite, { expire_le: "2026-12-31" });
+  assert.equal(byType("reseau.requete")?.coord.seq, 0);
   assert.ok(byType("hote.dns") !== undefined && byType("hote.dns")?.validite === undefined);
 });
 test("an evidence and a relevé carry the envelope of their type and only their own keys", () => {
   const { set } = open();
-  set.emit({ ...requete("https://app.test/"), stray: "secret", coord: { ...requete("https://app.test/").coord, stray: "secret" }, validite: { expire_le: "2026-12-31", stray: "secret" } } as RawEvidence);
+  set.emit({ ...requete("https://app.test/"), stray: "secret", coord: { ...requete("https://app.test/").coord, stray: "secret" } } as RawEvidence);
+  // Only a declaration carries an expiry (final wave, A1): its envelope is checked on one.
+  set.emit({ type: "declaration.reponse", perimetre: { niveau: "service" }, coord: { profil: null, passe: null, iteration: null, seq: 1 }, validite: { expire_le: "2026-12-31", stray: "secret" },
+    charge: { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" } } as RawEvidence);
   set.record({ ...releveInput, stray: "secret", coord: { ...releveInput.coord, stray: "secret" }, perimetre: { ...step, stray: "secret" } } as ReleveInput);
   const { jeu } = readSet(set.close().directory);
-  const [evidence] = jeu.preuves;
+  const evidence = jeu.preuves.find(({ type }) => type === "reseau.requete");
+  const declared = jeu.preuves.find(({ type }) => type === "declaration.reponse");
   assert.deepEqual(Object.keys(jeu.releves[0]!).sort(), ["collecteur", "contexte", "coord", "id", "ignorees", "perimetre", "preuves", "schema", "statut", "version"]);
   assert.deepEqual(jeu.releves[0]?.coord, releveInput.coord);
   assert.deepEqual(jeu.releves[0]?.perimetre, step);
-  assert.deepEqual(evidence?.validite, { expire_le: "2026-12-31" });
-  assert.deepEqual(Object.keys(evidence!).sort(), ["charge", "contexte", "coord", "diffusion", "id", "methode", "observe_le", "perimetre", "provenance", "schema", "type", "validite"]);
+  assert.deepEqual(declared?.validite, { expire_le: "2026-12-31" });
+  assert.deepEqual(Object.keys(declared!).sort(), ["charge", "contexte", "coord", "diffusion", "id", "methode", "observe_le", "perimetre", "provenance", "schema", "type", "validite"]);
+  assert.deepEqual(Object.keys(evidence!).sort(), ["charge", "contexte", "coord", "diffusion", "id", "methode", "observe_le", "perimetre", "provenance", "schema", "type"]);
   assert.deepEqual(evidence?.coord, { profil: "chromium-froid", passe: "mesure", iteration: 1, seq: 1 });
   assert.deepEqual([evidence?.provenance, evidence?.diffusion, evidence?.methode, evidence?.observe_le], ["mesure", "exportable", { collecteur: "reseau", version: 1 }, "2026-12-02T10:00:00.000Z"]);
 });
@@ -223,7 +233,8 @@ test("a relevé that does not fit the plan is refused with the field and never t
   refused({ perimetre: { niveau: "etape", parcours: "p", etape: "secret-step" } }, /perimetre\.etape/);
   refused({ perimetre: { niveau: "etape", parcours: "secret-journey", etape: "a" } }, /perimetre\.parcours/);
   refused({ perimetre: { niveau: "parcours", parcours: "p" } }, /perimetre\.niveau/);
-  set.record({ ...releveInput, ...coord({ profil: null, passe: null, iteration: null }), perimetre: { niveau: "service" }, statut: "ignore", preuves: 0, ignorees: 3 });
+  // A relevé without coordinates is one of the declarations (final wave, A1).
+  set.record({ ...releveInput, collecteur: "declaration", ...coord({ profil: null, passe: null, iteration: null }), perimetre: { niveau: "service" }, statut: "ignore", preuves: 0, ignorees: 3 });
   const { jeu } = readSet(set.close().directory);
   assert.deepEqual(jeu.releves.map((releve) => releve.perimetre), [{ niveau: "service" }]);
   assert.deepEqual(jeu.releves[0]?.coord, { profil: null, passe: null, iteration: null });
@@ -346,7 +357,8 @@ test("readSet gives the id of the index, whatever the directory is called", () =
 test("readSet returns the records sorted by id, whatever the order of the lines", () => {
   const { set } = open();
   ["a", "b", "c", "d"].forEach((name, index) => set.emit(requete(`https://app.test/${name}.js`, index + 1)));
-  [1, 2, 3].forEach((iteration) => set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: iteration === 3 ? null : iteration } }));
+  // A step's relevé has an iteration (final wave, A1): the third one is of another step.
+  [1, 2, 3].forEach((iteration) => set.record(iteration === 3 ? { ...releveInput, perimetre: { ...step, etape: "b" } } : { ...releveInput, coord: { ...releveInput.coord, iteration } }));
   const closed = set.close();
   const before = readSet(closed.directory).jeu;
   for (const records of [before.preuves, before.releves]) assert.deepEqual(records.map((record) => record.id), records.map((record) => record.id).sort());
@@ -423,7 +435,7 @@ test("a relevé for the same collector, coord and scope is written once; another
   assert.equal(lines(join(working(directory), "releves.jsonl")).length, 1);
   set.record({ ...releveInput, collecteur: "autre" });
   set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: 2 } });
-  set.record({ ...releveInput, perimetre: { niveau: "service" } });
+  set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: null }, perimetre: { niveau: "service" } }); // the service is outside the iterations (final wave, A1)
   assert.equal(readSet(set.close().directory).jeu.releves.length, 4);
 });
 test("the plan and the context are written key by key", () => {
@@ -485,6 +497,58 @@ test("a set is ended even when abort cannot delete its directory", { skip: proce
     chmodSync(sets, 0o700);
   }
   assert.throws(() => set.emit(requete("https://app.test/")), /set is closed or aborted/);
+});
+
+// Final wave, A1: the coordinates and the validity follow the type.
+const dnsCharge = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 };
+const answerCharge = { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" };
+const nowhere = { profil: null, passe: null, iteration: null } as const;
+const service = { niveau: "service" } as const;
+
+test("a request is measured in a cell: its profile, its pass and its iteration are all given", () => {
+  const { directory, set } = open();
+  const base = requete("https://app.test/");
+  for (const field of ["profil", "passe", "iteration"] as const) {
+    assert.throws(() => set.emit({ ...base, coord: { ...base.coord, [field]: null } } as RawEvidence), new RegExp(`coord\\.${field}`), field);
+  }
+  assert.equal(readFileSync(join(working(directory), "preuves.jsonl"), "utf8"), "");
+});
+test("host evidence is of the measure pass and of no iteration, for a profile of the plan or for every profile", () => {
+  const { set } = open();
+  const dns = (coord: Record<string, unknown>) => ({ type: "hote.dns", perimetre: service, coord: { profil: "chromium-froid", passe: "mesure", iteration: null, seq: 1, ...coord }, charge: dnsCharge }) as RawEvidence;
+  assert.throws(() => set.emit(dns({ passe: null })), /coord\.passe/);
+  assert.throws(() => set.emit(dns({ iteration: 1 })), /coord\.iteration/);
+  assert.throws(() => set.emit(dns({ profil: "secret-profile" })), (error: Error) => /coord\.profil/.test(error.message) && !error.message.includes("secret"));
+  set.emit(dns({}));
+  set.emit(dns({ profil: null }));
+  assert.equal(readSet(set.close().directory).jeu.preuves.length, 2);
+});
+test("a declaration is nowhere in the plan and carries its expiry; nothing else carries one", () => {
+  const { directory, set } = open();
+  const answer = (change: Record<string, unknown> = {}) => ({ type: "declaration.reponse", perimetre: service, coord: { ...nowhere, seq: 1 }, charge: answerCharge, validite: { expire_le: "2027-01-01" }, ...change }) as RawEvidence;
+  assert.throws(() => set.emit(answer({ coord: { ...nowhere, profil: "chromium-froid", seq: 1 } })), /coord\.profil/);
+  assert.throws(() => set.emit(answer({ coord: { ...nowhere, passe: "mesure", seq: 1 } })), /coord\.passe/);
+  assert.throws(() => set.emit(answer({ coord: { ...nowhere, iteration: 1, seq: 1 } })), /coord\.iteration/);
+  assert.throws(() => set.emit(answer({ validite: undefined })), /validite/);
+  assert.throws(() => set.emit({ ...requete("https://app.test/"), validite: { expire_le: "2027-01-01" } }), /validite/);
+  assert.throws(() => set.emit({ type: "hote.dns", perimetre: service, coord: { profil: null, passe: "mesure", iteration: null, seq: 1 }, charge: dnsCharge, validite: { expire_le: "2027-01-01" } }), /validite/);
+  assert.equal(readFileSync(join(working(directory), "preuves.jsonl"), "utf8"), "");
+  set.emit(answer());
+  assert.deepEqual(readSet(set.close().directory).jeu.preuves.map((evidence) => [evidence.coord, evidence.validite]), [[{ ...nowhere, seq: 1 }, { expire_le: "2027-01-01" }]]);
+});
+test("a relevé has the coordinates of what it vouches for: a step's those of a cell, the service's those of its collector's evidence", () => {
+  const { directory, set } = open();
+  for (const field of ["profil", "passe", "iteration"] as const) {
+    assert.throws(() => set.record({ ...releveInput, coord: { ...releveInput.coord, [field]: null } } as ReleveInput), new RegExp(`coord\\.${field}`), field);
+  }
+  const atService = (collecteur: string, coord: ReleveInput["coord"]): ReleveInput => ({ ...releveInput, collecteur, coord, perimetre: service });
+  assert.throws(() => set.record(atService("hote", { profil: "chromium-froid", passe: null, iteration: null })), /coord\.passe/);
+  assert.throws(() => set.record(atService("hote", { profil: "chromium-froid", passe: "mesure", iteration: 1 })), /coord\.iteration/);
+  assert.throws(() => set.record(atService("declaration", { profil: "chromium-froid", passe: null, iteration: null })), /coord\.profil/);
+  assert.equal(readFileSync(join(working(directory), "releves.jsonl"), "utf8"), "");
+  set.record(atService("hote", { profil: "chromium-froid", passe: "mesure", iteration: null }));
+  set.record(atService("declaration", nowhere));
+  assert.equal(readSet(set.close().directory).jeu.releves.length, 2);
 });
 
 test("an unknown evidence type is ignored with a warning", () => {
