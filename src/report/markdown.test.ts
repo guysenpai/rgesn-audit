@@ -239,6 +239,12 @@ test("a proposed na has no finding behind it: its reason gets a bullet of its ow
   assert.ok(!proposed.includes("- Service"));
 });
 
+test("the entry to paste is introduced by a line, after the remediation", () => {
+  const section = requirementSection(render(ipv6Set()).text, "3.3/ipv6");
+  assert.ok(section.includes("puis confirmer.\n\nEntrée à coller dans `ecoconception.yaml` :\n\n```yaml\nconfirmations:\n"), section);
+  assert.equal(section.split("Entrée à coller").length, 2);
+});
+
 test("the entry to paste expires a year after the evaluation, and the 29th of February gives the 28th", () => {
   const s = makeSet({ debut: "2028-02-29T10:00:00.000Z" }); s.relevesOk();
   const section = requirementSection(render(s).text, "3.3/https");

@@ -171,7 +171,7 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   }
   // The entry for ecoconception.yaml: the person fills in the justification and the name, and the file's reader refuses it until then.
   if (result.etat === "a_confirmer") {
-    blocks.push(["```yaml", "confirmations:", `  - exigence: ${JSON.stringify(result.exigence)}`,
+    blocks.push("Entrée à coller dans `ecoconception.yaml` :", ["```yaml", "confirmations:", `  - exigence: ${JSON.stringify(result.exigence)}`,
       `    decision: ${required(result.verdict_propose, `${result.exigence} has no verdict_propose`)}`,
       `    proposition: ${JSON.stringify(required(result.empreinte_proposition, `${result.exigence} has no empreinte_proposition`))}`,
       '    justification: ""', '    par: ""', `    le: ${context.date}`, `    expire_le: ${oneYearLater(context.date)}`, "```"].join("\n"));
