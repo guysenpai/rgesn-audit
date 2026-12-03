@@ -1,0 +1,126 @@
+// The network recorder: listens to one page over CDP and hands the requests of each step, raw, to its caller, which gives them to the
+// kernel. It writes nothing and prints nothing: a URL, a header or an error text may hold personal data.
+import type { Page } from "playwright";
+import { evidenceType } from "../evidence/types.ts";
+
+/** The charge of a reseau.requete before masking: every field of the type except url_jetons. */
+export type RawRequest = Record<string, unknown>;
+export type NetworkRecorder = {
+  startStep(): void;
+  stopStep(): Promise<{ requetes: RawRequest[]; ignorees: number }>; // waits for the network to be quiet (T17)
+};
+
+const RESOURCE_TYPES: readonly string[] = evidenceType("reseau.requete").champs.type_ressource?.valeurs ?? [];
+
+/** The part of a CDP Network.Response that the charge reads. */
+type Response = { status: number; headers: Record<string, string>; mimeType: string; protocol?: string; fromDiskCache?: boolean; encodedDataLength: number };
+
+/** One hop of a request of the open step, as its events arrive. */
+type Hop = {
+  methode: string; url: string; type_ressource: string;
+  // Every responseReceivedExtraInfo status of its requestId, in arrival order (a redirect's hops share the id), and the index of its own.
+  statuses: number[]; statusIndex: number;
+  response?: Response; servedFromCache: boolean; decoded: number;
+  end?: "finished" | "failed"; transferred: number;
+  redirect?: RawRequest; // a hop that ended in a redirect, whose charge comes from the redirect response
+};
+
+function charge(hop: Hop, response: Response, statut: number, origine: string, transferred: number, decoded: number): RawRequest {
+  const encoding = Object.entries(response.headers).find(([name]) => name.toLowerCase() === "content-encoding")?.[1];
+  return {
+    methode: hop.methode, url: hop.url, type_ressource: hop.type_ressource, statut,
+    protocole: response.protocol?.toLowerCase() ?? "inconnu",
+    type_mime: response.mimeType.toLowerCase() || null,
+    encodage: encoding?.toLowerCase() ?? null,
+    origine, octets_transferes: Math.round(transferred), octets_decodes: decoded, entetes: response.headers,
+  };
+}
+
+/** The charge of a hop that ended, or undefined when it failed, is still open, or never got a response. */
+function chargeOf(hop: Hop): RawRequest | undefined {
+  if (hop.redirect) return hop.redirect;
+  if (hop.end !== "finished" || !hop.response) return undefined;
+  // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
+  const statut = hop.statuses[hop.statusIndex] ?? hop.response.status;
+  const origine = statut === 304 ? "revalidation" : hop.servedFromCache || hop.response.fromDiskCache ? "cache" : "reseau";
+  return charge(hop, hop.response, statut, origine, hop.transferred, hop.decoded);
+}
+
+export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 } = {}): Promise<NetworkRecorder> {
+  const session = await page.context().newCDPSession(page);
+  let lastEvent = 0;
+  let closed = false;
+  let step: Map<string, Hop> | undefined; // the hop in flight of each requestId of the open step
+  let hops: Hop[] = []; // every hop of the open step, in the order they started
+  // An extra info may come before its requestWillBeSent or after its loadingFinished, so the statuses are kept by requestId apart from
+  // the hops, until the step ends.
+  const statuses = new Map<string, number[]>();
+  const statusesOf = (requestId: string) => {
+    let list = statuses.get(requestId);
+    if (list === undefined) statuses.set(requestId, (list = []));
+    return list;
+  };
+
+  session.on("event", ({ method }) => { if (method.startsWith("Network.")) lastEvent = Date.now(); });
+  session.on("close", () => { closed = true; });
+  session.on("Network.requestWillBeSent", (event) => {
+    if (step === undefined) return; // outside a step: dropped
+    const previous = step.get(event.requestId);
+    const redirect = event.redirectResponse;
+    if (redirect) {
+      if (previous === undefined) return; // a later hop of a request that started outside this step
+      previous.end = "finished";
+      previous.redirect = charge(previous, redirect, redirect.status, "reseau", redirect.encodedDataLength, 0);
+      step.delete(event.requestId);
+    }
+    if (!/^https?:/i.test(event.request.url)) return; // data:, blob:…: not a network request
+    const hop: Hop = {
+      methode: event.request.method, url: event.request.url,
+      type_ressource: event.type !== undefined && RESOURCE_TYPES.includes(event.type) ? event.type : "Other",
+      statuses: statusesOf(event.requestId), statusIndex: previous ? previous.statusIndex + (event.redirectHasExtraInfo ? 1 : 0) : 0,
+      servedFromCache: false, decoded: 0, transferred: 0,
+    };
+    step.set(event.requestId, hop);
+    hops.push(hop);
+  });
+  session.on("Network.responseReceivedExtraInfo", (event) => { statusesOf(event.requestId).push(event.statusCode); });
+  session.on("Network.requestServedFromCache", (event) => { const hop = step?.get(event.requestId); if (hop) hop.servedFromCache = true; });
+  session.on("Network.responseReceived", (event) => { const hop = step?.get(event.requestId); if (hop) hop.response = event.response; });
+  session.on("Network.dataReceived", (event) => { const hop = step?.get(event.requestId); if (hop) hop.decoded += event.dataLength; });
+  session.on("Network.loadingFinished", (event) => {
+    const hop = step?.get(event.requestId);
+    if (hop) {
+      hop.end = "finished";
+      hop.transferred = event.encodedDataLength;
+    }
+  });
+  session.on("Network.loadingFailed", (event) => { const hop = step?.get(event.requestId); if (hop) hop.end = "failed"; });
+  await session.send("Network.enable");
+
+  return {
+    startStep() {
+      step = new Map();
+      hops = [];
+    },
+    stopStep() {
+      const stopped = Date.now();
+      const current = hops;
+      return new Promise((resolve) => {
+        // One timer at a time, and none once resolved.
+        const check = () => {
+          const now = Date.now();
+          const open = current.some((hop) => hop.end === undefined);
+          const quietAt = Math.max(lastEvent, stopped) + quietMs; // quiet counts from the call, so a request the step's action just sent can still show up
+          if (closed || now >= stopped + capMs || (!open && now >= quietAt)) {
+            step = undefined;
+            statuses.clear();
+            const requetes = current.map(chargeOf).filter((request) => request !== undefined);
+            return resolve({ requetes, ignorees: current.length - requetes.length });
+          }
+          setTimeout(check, Math.min(open ? quietMs : quietAt - now, stopped + capMs - now));
+        };
+        check();
+      });
+    },
+  };
+}
