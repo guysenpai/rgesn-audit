@@ -1,4 +1,4 @@
-// What the checks that read reseau.requete share: urls, hosts, text types, and the conclusion they draw.
+// What the checks share: urls, hosts, text types, the typed reads of requests and host evidence, and the conclusion they draw.
 import type { CheckOutcome, Motif } from "../engine/types.ts";
 import type { Configuration, Evidence } from "../evidence/records.ts";
 
