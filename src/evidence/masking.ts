@@ -2,12 +2,15 @@ import { createHmac } from "node:crypto";
 
 export const HEADER_WHITELIST: readonly string[] = ["age", "cache-control", "content-encoding", "content-length", "content-type", "expires", "vary"];
 
+// Stricter than the list of ADR-001 D9. No nested quantifier: each shape fails in linear time on a hostile segment.
 const ID_SHAPES: readonly RegExp[] = [
-  /^\d+$/,
+  /^\+?\d(?:[\d .\-_]*\d)?$/, // digits, with separators: numbers, phone numbers, dates
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^[0-9a-f]{16,}$/i,
+  /^(?=[A-Za-z]*\d)[A-Za-z0-9]{16,}$/, // 16 letters and digits or more, one digit at least: IBAN, ULID, opaque tokens
   /^eyJ[\w-]+\.[\w-]+\.[\w-]*$/,
 ];
+const EXTENSION = /^[A-Za-z0-9]{1,5}$/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // No address is longer (RFC 5321). The cap also bounds the regex, which backtracks quadratically on a hostile value.
 const MAX_EMAIL_LENGTH = 254;
@@ -33,12 +36,19 @@ export function maskUrl(raw: string, tokenize: (value: string) => string): { url
   if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) throw new Error("not an http(s) URL");
   const jetons: string[] = [];
 
-  // An undecodable text cannot be tested for shape, so it is hidden rather than let through.
+  // An undecodable text cannot be tested for shape, so it is hidden rather than let through. An id followed by an extension,
+  // as in /factures/4521.pdf, keeps its extension.
   const maskId = (text: string) => {
     const decoded = decode(text);
-    if (decoded !== null && !isIdShaped(decoded)) return text;
-    jetons.push(tokenize(decoded ?? text));
-    return "{id}";
+    if (decoded === null || isIdShaped(decoded)) {
+      jetons.push(tokenize(decoded ?? text));
+      return "{id}";
+    }
+    const dot = decoded.lastIndexOf(".");
+    const stem = decoded.slice(0, dot), extension = decoded.slice(dot + 1);
+    if (dot <= 0 || !EXTENSION.test(extension) || !isIdShaped(stem)) return text;
+    jetons.push(tokenize(stem));
+    return `{id}.${extension}`;
   };
   // A query parameter or a path parameter: the name is kept unless it is id-shaped, a non-empty value is replaced.
   // "+" is a space in a query (form encoding) and a literal character in a path.

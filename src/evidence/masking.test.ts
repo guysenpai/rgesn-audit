@@ -143,3 +143,28 @@ test("the search never throws and ends, whatever the text", () => {
     assert.ok(performance.now() - start < 500, "took 500 ms or more");
   }
 });
+
+// Final wave, A9: stricter than the list of ADR-001 D9.
+test("an id followed by an extension is masked and keeps its extension; the token is the id's", () => {
+  const avatar = "3f2b8c1e9a4d4e2b8c1e9a4d4e2b8c1e";
+  assert.deepEqual(maskUrl("https://h.fr/factures/4521.pdf", tokenize), { url: "https://h.fr/factures/{id}.pdf", jetons: [tokenize("4521")] });
+  assert.deepEqual(maskUrl(`https://h.fr/avatars/${avatar}.png`, tokenize), { url: "https://h.fr/avatars/{id}.png", jetons: [tokenize(avatar)] });
+  assert.equal(url("https://h.fr/r/1985-03-12.json"), "https://h.fr/r/{id}.json");
+});
+test("digits with separators are an id: phone numbers, dates, dotted numbers", () => {
+  for (const segment of ["+33612345678", "1985-03-12", "12.345.678", "06%2012%2034%2056%2078", "1_2", "7"]) assert.equal(url(`https://h.fr/x/${segment}/y`), "https://h.fr/x/{id}/y", segment);
+});
+test("sixteen letters and digits or more, one digit at least, are an id: IBAN, ULID, opaque tokens", () => {
+  for (const segment of ["FR7630006000011234567890189", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "aB3dE5gH7jK9mN1p"]) assert.equal(url(`https://h.fr/x/${segment}/y`), "https://h.fr/x/{id}/y", segment);
+});
+test("what has none of these shapes is still kept", () => {
+  for (const path of ["/static/app.3f9a2b1c.js", "/v2/salaries", "/2024-rapport", "/release-notes", "/abcdefghijklmnopqrstuvwxyz", "/fichier.tar.gz",
+    "/4521.extension", "/aB3dE5gH7jK9mN1", "/-12", "/12-", "/.pdf"]) assert.equal(url(`https://h.fr${path}`), `https://h.fr${path}`, path);
+});
+test("a hostile segment of 100,000 characters does not make the shapes slow", () => {
+  for (const hostile of ["1".repeat(100_000) + "x", "1 ".repeat(50_000) + "x", "a".repeat(100_000) + "1-", "1".repeat(100_000) + ".x-y", "+" + "1.".repeat(50_000)]) {
+    const start = performance.now();
+    url(`https://h.fr/x/${hostile}/y`);
+    assert.ok(performance.now() - start < 100, "took 100 ms or more");
+  }
+});
