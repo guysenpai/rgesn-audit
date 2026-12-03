@@ -692,6 +692,18 @@ test("a canary leak is still the error when the working directory cannot be remo
   assert.throws(() => set.close(), /set is closed or aborted/);
 });
 
+// Part 2, Task 0, fix round 1: whatever fails while close() checks the set, not only a miscount or a leak, ends it the same way.
+test("an error of any other kind while close() checks the set removes the working directory and is rethrown", () => {
+  const directory = tmp();
+  const set = fresh(directory, ["camille-martin"]);
+  set.writePlan(planInput);
+  set.writeContext({ ...contextInput, configuration: { ...contextInput.configuration, canaris: 1 } });
+  unlinkSync(join(working(directory), "preuves.jsonl")); // the canary search reads it back: a disk that loses a file
+  assert.throws(() => set.close(), (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT");
+  assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+  assert.throws(() => set.close(), /set is closed or aborted/);
+});
+
 test("an unknown evidence type is ignored with a warning", () => {
   const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["x.y", "x.y"]));
   assert.equal(jeu.preuves.length, 0);

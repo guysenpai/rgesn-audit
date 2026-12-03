@@ -168,11 +168,11 @@ export function openSet(options: KernelOptions): SetWriter {
     rmSync(dir, { recursive: true, force: true }); // after close the working directory is gone: a closed set is never touched
   };
   // A close that fails ends the set. A removal that fails too must not hide why (a canary leak above all): it becomes the cause.
-  const fail = (error: Error): never => {
+  const fail = (error: unknown): never => {
     try {
       abort();
     } catch (removal) {
-      error.cause = removal;
+      if (error instanceof Error) error.cause = removal;
     }
     throw error;
   };
@@ -274,18 +274,24 @@ export function openSet(options: KernelOptions): SetWriter {
     },
     close() {
       const state = started("close");
-      const evidence = [...written.values()];
-      for (const releve of releves.values()) {
-        const error = miscount(releve, evidence);
-        if (error !== undefined) fail(error);
+      // Whatever fails before the index is written, not only a count or a leak, ends the set: nothing unchecked stays on disk.
+      let index: Index, indexLine: string;
+      try {
+        const evidence = [...written.values()];
+        for (const releve of releves.values()) {
+          const error = miscount(releve, evidence);
+          if (error !== undefined) throw error;
+        }
+        index = {
+          schema: SCHEMA, plan: state.plan.id, contextes: [state.context.id],
+          racines: { releves: rootOf([...releves.values()].map(({ id }) => id)), preuves: rootOf([...written.keys()]), preuves_internes: rootOf([]) },
+        };
+        indexLine = line(index);
+        const leak = findLeak((file) => (file === FILES.index ? indexLine : readFileSync(join(dir, file), "utf8")), canaries);
+        if (leak !== undefined) throw leak;
+      } catch (error) {
+        return fail(error);
       }
-      const index: Index = {
-        schema: SCHEMA, plan: state.plan.id, contextes: [state.context.id],
-        racines: { releves: rootOf([...releves.values()].map(({ id }) => id)), preuves: rootOf([...written.keys()]), preuves_internes: rootOf([]) },
-      };
-      const indexLine = line(index);
-      const leak = findLeak((file) => (file === FILES.index ? indexLine : readFileSync(join(dir, file), "utf8")), canaries);
-      if (leak !== undefined) fail(leak);
       // Written once the search is over: an index.json on disk means the set passed it.
       writeFileSync(join(dir, FILES.index), indexLine);
       const id = hashOf(index);
