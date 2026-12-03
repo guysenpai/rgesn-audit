@@ -196,7 +196,7 @@ test("a failure prints one line with one console.error call, shows no stack, and
   const file = join(inTmp(), "fichier");
   writeFileSync(file, "");
   const cases: [string, string[], RegExp][] = [
-    ["a refused set", ["rejouer", "--jeu", join(sortie, "absent")], /set not closed/],
+    ["a refused set", ["rejouer", "--jeu", join(sortie, "absent")], /set not closed: no index\.json in .*absent$/],
     ["a date that is not real", ["rejouer", "--jeu", jeu, "--date", "2026-02-30"], /2026-02-30/],
     ["no --jeu", ["rejouer"], /--jeu/],
     ["--jeu without a value", ["rejouer", "--jeu"], /--jeu/],

@@ -74,6 +74,11 @@ test("a set that was never closed is refused", () => {
   assert.ok(existsSync(working));
   assert.throws(() => readSet(working), /set not closed/);
 });
+test("the refusal of a set that is not closed names the directory, whether it exists or not", () => {
+  const { directory } = write();
+  const working = join(directory, "jeux", readdirSync(join(directory, "jeux"))[0]!);
+  for (const missing of [working, join(directory, "absent")]) assert.throws(() => readSet(missing), { message: `set not closed: no index.json in ${missing}` });
+});
 test("a canary too short to be searched is refused; an aborted set leaves nothing", () => {
   assert.throws(() => openSet({ directory: tmp(), canaries: ["4821300977", "4821300"] }), /canary 1 is shorter than 8 characters/);
   const { directory, set } = write();

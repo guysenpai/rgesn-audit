@@ -57,7 +57,7 @@ function readChecked<T extends { id: Id }>(directory: string, file: string, root
 
 /** Reads a closed set back and checks every id and root: the id of the set is the hash of its index, whatever the directory is called. */
 export function readSet(directory: string): { jeu: EvidenceSet; avertissements: string[] } {
-  if (!existsSync(join(directory, FILES.index))) throw new Error("set not closed");
+  if (!existsSync(join(directory, FILES.index))) throw new Error(`set not closed: no ${FILES.index} in ${directory}`);
   const index = parse<unknown>(FILES.index, readText(directory, FILES.index), 1);
   if (!isPlainObject(index) || index.schema !== SCHEMA) throw new Error(`${FILES.index}: schema is not ${SCHEMA}`);
   if (!isIndex(index)) throw new Error(`${FILES.index}: malformed`);
