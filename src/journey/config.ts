@@ -11,7 +11,7 @@ export type Step = { id: string; run(page: Page): Promise<void> };
 export type Journey = { id: string; critique: boolean; etapes: Step[] };
 export type AuditConfig = {
   url: string;                // absolute http(s) URL of the audited service
-  hotes_controles?: string[]; // default: the host of `url`
+  hotes_controles?: string[]; // default: the host of `url`; when given, it holds that host
   parcours: Journey[];
   iterations?: number;        // default 1
   canaris?: string[];         // values that must never reach the set
@@ -77,9 +77,14 @@ function checkAudit(value: unknown): void {
   if (!critical.includes(true)) fail("parcours", "expected a critical journey: with none, nothing could be conforme"); // the kernel refuses such a plan
   const { iterations } = config;
   if (iterations !== undefined && !(typeof iterations === "number" && Number.isSafeInteger(iterations) && iterations >= 1)) fail("iterations", "expected an integer of at least 1");
-  if (config.hotes_controles !== undefined) checkList("hotes_controles", config.hotes_controles).forEach((host, index) => {
-    if (typeof host !== "string" || asHost(host) !== host) fail(`hotes_controles[${index}]`, "expected a host name in lowercase, without scheme, port or path");
-  });
+  if (config.hotes_controles !== undefined) {
+    const hosts = checkList("hotes_controles", config.hotes_controles);
+    hosts.forEach((host, index) => {
+      if (typeof host !== "string" || asHost(host) !== host) fail(`hotes_controles[${index}]`, "expected a host name in lowercase, without scheme, port or path");
+    });
+    // Without it the service's own requests would count as third-party, and the criteria about third parties would judge nothing.
+    if (!hosts.includes(new URL(config.url).hostname)) fail("hotes_controles", "does not hold the host of url");
+  }
   if (config.canaris !== undefined) checkList("canaris", config.canaris).forEach((canary, index) => {
     if (typeof canary !== "string") fail(`canaris[${index}]`, "expected a string");
     const defect = canaryDefect(canary);

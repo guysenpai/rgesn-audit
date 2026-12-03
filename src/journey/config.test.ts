@@ -88,6 +88,8 @@ const more: [string, (config: any) => void, RegExp][] = [
   ["an empty host", (c) => { c.hotes_controles = [""]; }, /^hotes_controles\[0\]/],
   ["a host that is not a string", (c) => { c.hotes_controles = [8787]; }, /^hotes_controles\[0\]/],
   ["hosts that are not a list", (c) => { c.hotes_controles = "app.test"; }, /^hotes_controles/],
+  ["hosts without the host of the url", (c) => { c.hotes_controles = ["cdn.test"]; }, /^hotes_controles: .*host of url/],
+  ["no controlled host", (c) => { c.hotes_controles = []; }, /^hotes_controles: .*host of url/],
   // A list with a hole: forEach and map skip it, so each list is walked by index and the hole is refused like any wrong element.
   ["a hole among the journeys", (c) => { c.parcours.length = 2; }, /^parcours\[1\]: /],
   ["a hole among the steps", (c) => { c.parcours[0].etapes.length = 3; }, /^parcours\[0\]\.etapes\[2\]: /],
@@ -106,6 +108,8 @@ test("accepts what the rules allow", () => {
     (c: any) => { c.hotes_controles = ["127.0.0.1", "[::1]", "app.test"]; },
     (c: any) => { c.iterations = 3; c.canaris = ["4821300977", `secret-name${"́".repeat(30)}`]; c.declarations = "audit/ecoconception.yaml"; },
     (c: any) => { twoJourneys(c); },
+    (c: any) => { c.url = "http://[::1]:8787"; c.hotes_controles = ["[::1]"]; },
+    (c: any) => { c.url = "https://App.Test:8443/salaries"; c.hotes_controles = ["cdn.test", "app.test"]; }, // the host of a URL is lower-cased, with no port
   ]) assert.doesNotThrow(broken(change));
 });
 
@@ -120,6 +124,10 @@ test("a refusal says where and why, never what was written", () => {
     [4821300977, (c, value) => { c.canaris = [value]; }], // not a string
   ];
   for (const [value, put] of written) assert.throws(broken((c) => put(c, value)), (error: Error) => !error.message.includes("marker") && !error.message.includes(String(value)));
+});
+
+test("the missing host of the url is said without quoting it, nor the hosts that were given", () => {
+  assert.throws(broken((c) => { c.url = "https://marker-app.test"; c.hotes_controles = ["marker-cdn.test"]; }), (error: Error) => !error.message.includes("marker"));
 });
 
 test("loadConfig names the file in front of what is wrong with its description", async (t) => {
