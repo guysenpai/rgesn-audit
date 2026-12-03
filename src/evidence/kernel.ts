@@ -252,7 +252,9 @@ export function openSet(options: KernelOptions): SetWriter {
         throw refuse("version", "not the version of this collector in the context");
       }
       checkScope(state.plan, input.perimetre, refuse);
-      checkCoord(state.plan, input.coord, placementOfReleve(input.collecteur, input.perimetre.niveau), refuse);
+      const placement = placementOfReleve(input.collecteur, input.perimetre.niveau);
+      if (placement === undefined) throw new EvidenceRefused("releve", "perimetre.niveau", "perimetre.niveau: not where the evidence of this collector sits");
+      checkCoord(state.plan, input.coord, placement, refuse);
       const releve = withId<Omit<Releve, "id">>({
         schema: SCHEMA, contexte: state.context.id, collecteur: input.collecteur, version: input.version,
         coord: { profil: input.coord.profil, passe: input.coord.passe, iteration: input.coord.iteration },

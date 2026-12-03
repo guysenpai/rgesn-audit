@@ -439,9 +439,13 @@ test("a relevé for the same collector, coord and scope is written once; another
   assert.throws(() => set.record({ ...releveInput, statut: "echec", preuves: 7 }), (error: Error) => /a relevé is already recorded for this collector, coord and scope/.test(error.message) && !/echec|7/.test(error.message));
   assert.throws(() => set.record({ ...releveInput, ignorees: 1 }), /already recorded/); // a version other than the context's is refused before (final wave, A3)
   assert.equal(lines(join(working(directory), "releves.jsonl")).length, 1);
-  set.record({ ...releveInput, collecteur: "hote" }); // a collector of the context (final wave, A3)
+  // Another coord, another scope or another collector is another relevé, each where its collector's evidence lives (part 2, Task 0).
   set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: 2 } });
-  set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: null }, perimetre: { niveau: "service" } }); // the service is outside the iterations (final wave, A1)
+  set.record({ ...releveInput, perimetre: { ...step, etape: "b" } });
+  // A collector of the context (final wave, A3), at the service, outside the iterations (final wave, A1): the same rule holds there.
+  const host: ReleveInput = { ...releveInput, collecteur: "hote", coord: { ...releveInput.coord, iteration: null }, perimetre: { niveau: "service" } };
+  assert.equal(set.record(host), set.record({ ...host }));
+  assert.throws(() => set.record({ ...host, statut: "echec" }), /a relevé is already recorded for this collector, coord and scope/);
   assert.equal(readSet(set.close().directory).jeu.releves.length, 4);
 });
 test("the plan and the context are written key by key", () => {
@@ -555,6 +559,20 @@ test("a relevé has the coordinates of what it vouches for: a step's those of a 
   set.record(atService("hote", { profil: "chromium-froid", passe: "mesure", iteration: null }));
   set.record(atService("declaration", nowhere));
   assert.equal(readSet(set.close().directory).jeu.releves.length, 2);
+});
+// Part 2, Task 0: the engine reads a reseau relevé in a step only, a hote or declaration relevé at the service only; elsewhere it was ignored.
+test("a relevé sits where its collector's evidence lives: reseau in a step, hote and declaration at the service", () => {
+  const { directory, set } = open();
+  const refused = (releve: ReleveInput) => assert.throws(() => set.record(releve), (error: unknown) => error instanceof EvidenceRefused && error.type === "releve"
+    && error.field === "perimetre.niveau" && error.message === "perimetre.niveau: not where the evidence of this collector sits", releve.collecteur);
+  refused({ ...releveInput, coord: { ...releveInput.coord, iteration: null }, perimetre: service, statut: "echec" });
+  refused({ ...releveInput, collecteur: "hote" });
+  refused({ ...releveInput, collecteur: "declaration" });
+  assert.equal(readFileSync(join(working(directory), "releves.jsonl"), "utf8"), "");
+  set.record(releveInput);
+  set.record({ ...releveInput, collecteur: "hote", coord: { ...releveInput.coord, iteration: null }, perimetre: service });
+  set.record({ ...releveInput, collecteur: "declaration", coord: nowhere, perimetre: service });
+  assert.equal(readSet(set.close().directory).jeu.releves.length, 3);
 });
 
 // Final wave, A2: the counts of a relevé are checked at close.

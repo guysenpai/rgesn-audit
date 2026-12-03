@@ -117,11 +117,13 @@ export type Placement = "cell" | "service" | "declaration";
 export const placementOf = ({ niveau, provenance }: Pick<EvidenceType, "niveau" | "provenance">): Placement =>
   (provenance === "declaration" ? "declaration" : niveau === "ressource" ? "cell" : "service");
 
-/** A relevé sits where the evidence it vouches for does: in a step, like a cell's; at the service, like its collector's service evidence. */
-export function placementOfReleve(collecteur: string, niveau: "service" | "etape"): Placement {
-  if (niveau === "etape") return "cell";
-  const own = Object.values(EVIDENCE_TYPES).find((type) => type.collecteur === collecteur && type.niveau === "service");
-  return own === undefined ? "service" : placementOf(own);
+/**
+ * A relevé sits where the evidence it vouches for does, with its coordinates: in a step for a collector of resources, at the service
+ * for the others. undefined when its collector has no evidence type at that scope: the engine would read the relevé nowhere.
+ */
+export function placementOfReleve(collecteur: string, niveau: "service" | "etape"): Placement | undefined {
+  const own = Object.values(EVIDENCE_TYPES).find((type) => type.collecteur === collecteur && (type.niveau === "ressource") === (niveau === "etape"));
+  return own === undefined ? undefined : placementOf(own);
 }
 
 // An underscore is not valid in a hostname by RFC 952 but is in real names that browsers accept. Non-ASCII hosts arrive in punycode.
