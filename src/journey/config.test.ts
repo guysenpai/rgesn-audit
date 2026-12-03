@@ -110,14 +110,16 @@ test("accepts what the rules allow", () => {
 });
 
 test("a refusal says where and why, never what was written", () => {
-  const written: [string, (config: any, value: string) => void][] = [
+  const written: [value: unknown, put: (config: any, value: unknown) => void][] = [
     ["ftp://marker-url.test", (c, value) => { c.url = value; }],
     ["Marker_Journey", (c, value) => { c.parcours[0].id = value; }],
     ["Marker_Step", (c, value) => { c.parcours[0].etapes[1].id = value; }],
     ["https://marker-host.test/path", (c, value) => { c.hotes_controles = [value]; }],
-    ["marker", (c, value) => { c.canaris = [value]; }],
+    ["marker", (c, value) => { c.canaris = [value]; }], // too short
+    [`marker-name${"\u0301".repeat(31)}`, (c, value) => { c.canaris = [value]; }], // a run of combining marks
+    [4821300977, (c, value) => { c.canaris = [value]; }], // not a string
   ];
-  for (const [value, put] of written) assert.throws(broken((c) => put(c, value)), (error: Error) => !error.message.includes(value) && !error.message.includes("marker"));
+  for (const [value, put] of written) assert.throws(broken((c) => put(c, value)), (error: Error) => !error.message.includes("marker") && !error.message.includes(String(value)));
 });
 
 test("loadConfig names the file in front of what is wrong with its description", async (t) => {
