@@ -129,7 +129,9 @@
         "maille": "etape",
         "publication": false,
         "seuils": [],
-        "checks": []
+        "checks": [
+          "ipv6@1"
+        ]
       },
       {
         "id": "3.3/https",
@@ -144,7 +146,9 @@
         "maille": "etape",
         "publication": false,
         "seuils": [],
-        "checks": []
+        "checks": [
+          "https@1"
+        ]
       },
       {
         "id": "3.3/tls-1-3",
@@ -159,7 +163,9 @@
         "maille": "etape",
         "publication": false,
         "seuils": [],
-        "checks": []
+        "checks": [
+          "tls-1-3@1"
+        ]
       },
       {
         "id": "3.3/adequation-protocoles",

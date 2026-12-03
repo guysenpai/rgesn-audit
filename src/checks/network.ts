@@ -1,5 +1,5 @@
 // What the checks that read reseau.requete share: urls, hosts, text types, and the conclusion they draw.
-import type { CheckOutcome } from "../engine/types.ts";
+import type { CheckOutcome, Motif } from "../engine/types.ts";
 import type { Configuration, Evidence } from "../evidence/records.ts";
 
 /** "app.test", "127.0.0.1", "[::1]": the hostname as URL gives it, which is how hotes_controles writes a host. */
@@ -35,8 +35,37 @@ export function requestOf({ id, charge }: Evidence): RequestFields {
   return { url, type_ressource, type_mime, encodage, origine, octets_decodes };
 }
 
-/** One reason per faulty request, among the judged ones; nothing judged is sans_objet. Always established: the check measured it. */
-export function outcomeOf(judged: readonly Evidence[], faulty: readonly Evidence[], code: string): CheckOutcome {
-  const issue = faulty.length > 0 ? "non_conforme" : judged.length > 0 ? "conforme" : "sans_objet";
-  return { issue, force: "etabli", preuves: judged.map(({ id }) => id), motifs: faulty.map((evidence) => ({ code, sujet: resourceOf(evidence) })) };
+/** The evidence of that type, among those a check was handed: the engine hands over what the check reads, and a check that reads several types sorts them. */
+export const ofType = (preuves: readonly Evidence[], type: string): Evidence[] => preuves.filter((evidence) => evidence.type === type);
+
+type DnsFields = { hote: string; adresses_ipv6: number };
+type TlsFields = { hote: string; port: number; protocole: string };
+
+export function dnsOf({ id, charge }: Evidence): DnsFields {
+  const { hote, adresses_ipv6 } = charge;
+  if (typeof hote !== "string" || typeof adresses_ipv6 !== "number") throw new Error(`${id}: not a hote.dns charge`);
+  return { hote, adresses_ipv6 };
 }
+
+export function tlsOf({ id, charge }: Evidence): TlsFields {
+  const { hote, port, protocole } = charge;
+  if (typeof hote !== "string" || typeof port !== "number" || typeof protocole !== "string") throw new Error(`${id}: not a hote.tls charge`);
+  return { hote, port, protocole };
+}
+
+/** The evidence of that type about a host. The hote relevé was ok, so it exists; its absence is a defect of the set, not a finding. */
+export function proofOf(preuves: readonly Evidence[], type: "hote.dns" | "hote.tls", about: string, isAbout: (evidence: Evidence) => boolean): Evidence {
+  const found = ofType(preuves, type).find(isAbout);
+  if (found === undefined) throw new Error(`no ${type} evidence for ${about}`);
+  return found;
+}
+
+/** The conclusion from what a check read and the reasons it found: any reason is non_conforme, nothing read is sans_objet. Always established: the check measured it. */
+export function concludeOf(read: readonly Evidence[], motifs: Motif[]): CheckOutcome {
+  const issue = motifs.length > 0 ? "non_conforme" : read.length > 0 ? "conforme" : "sans_objet";
+  return { issue, force: "etabli", preuves: read.map(({ id }) => id), motifs };
+}
+
+/** One reason per faulty request, among the judged ones. */
+export const outcomeOf = (judged: readonly Evidence[], faulty: readonly Evidence[], code: string): CheckOutcome =>
+  concludeOf(judged, faulty.map((evidence) => ({ code, sujet: resourceOf(evidence) })));

@@ -4,7 +4,7 @@ import type { Check } from "./registry.ts";
 import { makeSet } from "../testing/sets.ts";
 import { cacheNouvelAcces } from "./cache-nouvel-acces.ts";
 import { compressionTexte } from "./compression-texte.ts";
-import { hostOf, isControlled, isText, originOf, requestOf, resourceOf } from "./network.ts";
+import { dnsOf, hostOf, isControlled, isText, originOf, requestOf, resourceOf, tlsOf } from "./network.ts";
 
 const cell = { profil: "chromium-froid", parcours: "p", etape: "a", critique: true };
 const configuration = { hotes_controles: ["app.test"], canaris: 0 };
@@ -91,6 +91,16 @@ test("requestOf reads the fields with their types and refuses a field of the wro
   for (const bad of [{ url: 1 }, { type_ressource: 1 }, { type_mime: 1 }, { encodage: 1 }, { origine: 1 }, { octets_decodes: "300" }]) {
     assert.throws(() => requestOf(requestEvidence(bad)), /not a reseau\.requete charge/, JSON.stringify(bad));
   }
+});
+
+test("dnsOf and tlsOf read the fields with their types and refuse a field of the wrong type", () => {
+  const host = (type: "hote.dns" | "hote.tls", charge: Record<string, unknown>) => makeSet().hote(type, charge);
+  const dns = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 2 };
+  const tls = { hote: "app.test", port: 443, protocole: "TLSv1.3" };
+  assert.deepEqual(dnsOf(host("hote.dns", dns)), { hote: "app.test", adresses_ipv6: 2 });
+  assert.deepEqual(tlsOf(host("hote.tls", tls)), tls);
+  for (const bad of [{ hote: 1 }, { adresses_ipv6: "2" }]) assert.throws(() => dnsOf(host("hote.dns", { ...dns, ...bad })), /not a hote\.dns charge/, JSON.stringify(bad));
+  for (const bad of [{ hote: 1 }, { port: "443" }, { protocole: 1 }]) assert.throws(() => tlsOf(host("hote.tls", { ...tls, ...bad })), /not a hote\.tls charge/, JSON.stringify(bad));
 });
 
 // A set read back from disk is not checked field by field: a charge of the wrong shape is a bug to report, not a verdict.
