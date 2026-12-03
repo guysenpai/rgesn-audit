@@ -55,12 +55,16 @@ function checkNames(path: string, key: string, items: readonly Record<string, un
 function checkPlan(plan: Omit<Plan, "schema" | "id">) {
   checkNames("plan.profils", "nom", plan.profils);
   checkNames("plan.parcours", "id", plan.parcours);
+  if (plan.parcours.length === 0) throw refuse("plan.parcours", "no journey");
   plan.parcours.forEach((journey, index) => {
+    if (journey.etapes.length === 0) throw refuse(`plan.parcours[${index}].etapes`, "no step");
     checkNames(`plan.parcours[${index}].etapes`, "id", journey.etapes);
     journey.etapes.forEach((etape, rank) => {
       if (typeof etape.definition !== "string" || !ID.test(etape.definition)) throw refuse(`plan.parcours[${index}].etapes[${rank}].definition`, "not a sha256 id");
     });
   });
+  // A requirement is conforme only when every critical cell is: without one, none ever is.
+  if (!plan.parcours.some((journey) => journey.critique === true)) throw refuse("plan.parcours", "no critical journey, so nothing could be conforme");
   if (!Number.isSafeInteger(plan.iterations) || plan.iterations < 1) throw refuse("plan.iterations", "not an integer of at least 1");
 }
 

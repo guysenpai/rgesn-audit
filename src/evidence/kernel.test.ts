@@ -629,6 +629,21 @@ test("a relevé is of a collector of the context, at the context's version", () 
   assert.throws(() => reseauOnly.record({ ...releveInput, collecteur: "hote", coord: { ...releveInput.coord, iteration: null }, perimetre: service }), { message: "version: not the version of this collector in the context" });
 });
 
+// Final wave, A4: a plan must be auditable.
+test("a plan without a journey, a journey without a step, or a plan without a critical journey is refused", () => {
+  const journey = planInput.parcours[0]!;
+  const cases: [PlanInput, string][] = [
+    [{ ...planInput, parcours: [] }, "plan.parcours: no journey"],
+    [{ ...planInput, parcours: [journey, { id: "q", critique: false, etapes: [] }] }, "plan.parcours[1].etapes: no step"],
+    [{ ...planInput, parcours: planInput.parcours.map((candidate) => ({ ...candidate, critique: false })) }, "plan.parcours: no critical journey, so nothing could be conforme"],
+  ];
+  for (const [plan, message] of cases) {
+    const set = fresh();
+    assert.throws(() => set.writePlan(plan), { message });
+    set.writePlan(planInput);
+  }
+});
+
 test("an unknown evidence type is ignored with a warning", () => {
   const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["x.y", "x.y"]));
   assert.equal(jeu.preuves.length, 0);
