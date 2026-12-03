@@ -1,7 +1,7 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync as makeTemporary, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,16 @@ import { renderReport } from "./report/markdown.ts";
 import { writeSetByHand } from "./testing/hand-written-set.ts";
 import { main } from "./cli.ts";
 import { replay } from "./replay.ts";
+
+// Every temporary directory is removed once the tests are over, as in kernel.test.ts (final wave, C8). The name stays mkdtempSync,
+// so that the brief's tests read as written.
+const made: string[] = [];
+const mkdtempSync = (prefix: string) => {
+  const directory = makeTemporary(prefix);
+  made.push(directory);
+  return directory;
+};
+after(() => { for (const directory of made) rmSync(directory, { recursive: true, force: true }); });
 
 const BASE = "http://127.0.0.1:8787";
 const CANARIES = ["4821300977", "camille.martin@temoin.test"];
