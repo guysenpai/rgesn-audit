@@ -108,9 +108,16 @@ function refuseOutcome(check: Check, outcome: CheckOutcome, received: readonly E
   for (const id of outcome.preuves) if (!ids.has(id)) throw refuse(`cites evidence ${id}, which it did not receive`);
 }
 
-function callCheck(check: Check, cell: Cell, iteration: number, input: RequirementInput): CheckOutcome {
+// A check that throws ends the evaluation, saying where: which requirement, check, cell and iteration.
+function callCheck(requirement: Requirement, check: Check, cell: Cell, iteration: number, input: RequirementInput): CheckOutcome {
   const preuves = evidenceFor(check, input.jeu, cell, iteration);
-  const outcome = check.run({ cellule: cell, preuves, configuration: input.configuration });
+  let outcome: CheckOutcome;
+  try {
+    outcome = check.run({ cellule: cell, preuves, configuration: input.configuration });
+  } catch (error) {
+    const where = `${requirement.id}, check ${check.id}, profil ${cell.profil}, parcours ${cell.parcours}, etape ${cell.etape}, iteration ${iteration}`;
+    throw new Error(`${where}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
   refuseOutcome(check, outcome, preuves);
   return outcome;
 }
@@ -138,7 +145,7 @@ function measure(requirement: Requirement, checks: readonly Check[], cells: read
         const status = relevesStatus(check, input.jeu, cell, iteration);
         if (status === "failed") failedCells.add(cell);
         if (status !== "ok") continue;
-        findings.push(findingOf(requirement, check, cell, iteration, callCheck(check, cell, iteration, input)));
+        findings.push(findingOf(requirement, check, cell, iteration, callCheck(requirement, check, cell, iteration, input)));
       }
     }
   }

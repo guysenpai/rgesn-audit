@@ -246,3 +246,12 @@ test("a measuring check must read something; a configuration check may read noth
   assert.throws(() => run(jeu, [{ ...stubCheck, reads: [] }]), /stub@1.*mesure.*read/);
   assert.doesNotThrow(() => run(jeu, [configurationCheck("conforme")], requirement("9.1/reglage", { nature: "configuration", maille: "etape", checks: ["reglage@1"] })));
 });
+
+// Final wave, B3.
+test("a check that throws ends the evaluation with the requirement, the check, the cell and the iteration in front of its message", () => {
+  const boom = new TypeError("no hote.dns evidence for cdn.test");
+  const throwing: Check = { ...stubCheck, run: (input) => { if (input.cellule.etape === "b") throw boom; return stubCheck.run(input); } };
+  const s = makeSet({ iterations: 2 }); s.relevesOk(); s.requete(A); s.requete(B);
+  assert.throws(() => run(s.build(), [throwing]), (error: unknown) => error instanceof Error && error.cause === boom
+    && error.message === "9.1/stub, check stub@1, profil chromium-froid, parcours p, etape b, iteration 1: no hote.dns evidence for cdn.test");
+});
