@@ -36,13 +36,17 @@ function charge(hop: Hop, response: Response, statut: number, origine: string, t
   };
 }
 
+/** The same rule for a redirect response and any other. */
+const origineOf = (statut: number, servedFromCache: boolean, response: Response) =>
+  (statut === 304 ? "revalidation" : servedFromCache || response.fromDiskCache ? "cache" : "reseau");
+
 /** The charge of a hop that got its response, or undefined when it failed or is still waiting for one. */
 function chargeOf(hop: Hop): RawRequest | undefined {
   if (hop.redirect) return hop.redirect;
   if (hop.end === "failed" || !hop.response) return undefined;
   // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
   const statut = hop.statuses[hop.statusIndex] ?? hop.response.status;
-  const origine = statut === 304 ? "revalidation" : hop.servedFromCache || hop.response.fromDiskCache ? "cache" : "reseau";
+  const origine = origineOf(statut, hop.servedFromCache, hop.response);
   // An answer that never finished (a body the page never reads): the bytes received so far, headers then body; none from the cache.
   const transferred = hop.end === "finished" ? hop.transferred : origine === "cache" ? 0 : hop.response.encodedDataLength + hop.received;
   return charge(hop, hop.response, statut, origine, transferred, hop.decoded);
@@ -72,7 +76,7 @@ export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 
     if (redirect) {
       if (previous === undefined) return; // a later hop of a request that started outside this step
       previous.end = "finished";
-      previous.redirect = charge(previous, redirect, redirect.status, "reseau", redirect.encodedDataLength, 0);
+      previous.redirect = charge(previous, redirect, redirect.status, origineOf(redirect.status, previous.servedFromCache, redirect), redirect.encodedDataLength, 0);
       step.delete(event.requestId);
     }
     if (!/^https?:/i.test(event.request.url)) return; // data:, blob:…: not a network request

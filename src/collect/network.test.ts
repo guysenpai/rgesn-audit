@@ -218,6 +218,26 @@ describe("network recorder, on events in any order", () => {
       ["https://app.test/late.css", 304, "revalidation", "text/css", 150, 0],
     ]);
   });
+  test("a redirect read from the cache is a hop of the cache", async () => {
+    const { recorder, emit, sent } = await scripted({ quietMs: 0, capMs: 1000 });
+    recorder.startStep();
+    // A cached 301 on a second visit, as Chromium 159 sends it: fromDiskCache, nothing transferred, no extra info.
+    sent("disk", "https://app.test/r1", { type: "Document" });
+    sent("disk", "https://app.test/r2", { type: "Document", redirectHasExtraInfo: false, redirectResponse: response(301, { mimeType: "", fromDiskCache: true }) });
+    emit("responseReceived", { requestId: "disk", response: response(200, { mimeType: "text/html" }) });
+    emit("loadingFinished", { requestId: "disk", encodedDataLength: 300 });
+    // The same redirect read from the memory cache: requestServedFromCache, and fromDiskCache false.
+    sent("memory", "https://app.test/m1", { type: "Document" });
+    emit("requestServedFromCache", { requestId: "memory" });
+    sent("memory", "https://app.test/m2", { type: "Document", redirectHasExtraInfo: false, redirectResponse: response(301, { mimeType: "" }) });
+    emit("responseReceived", { requestId: "memory", response: response(200, { mimeType: "text/html" }) });
+    emit("loadingFinished", { requestId: "memory", encodedDataLength: 300 });
+    const { requetes } = await recorder.stopStep();
+    assert.deepEqual(requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes]), [
+      ["https://app.test/r1", 301, "cache", 0], ["https://app.test/r2", 200, "reseau", 300],
+      ["https://app.test/m1", 301, "cache", 0], ["https://app.test/m2", 200, "reseau", 300],
+    ]);
+  });
   test("a request answered but never finished is recorded with the bytes received so far", async () => {
     const { recorder, emit, sent } = await scripted({ quietMs: 10, capMs: 5000 });
     recorder.startStep();
