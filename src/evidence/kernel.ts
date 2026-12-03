@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
-import { FILES, NAME, SCHEMA } from "./records.ts";
+import { DATE, FILES, NAME, SCHEMA } from "./records.ts";
 import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
 import { evidenceType, prepare } from "./types.ts";
 
@@ -32,7 +32,6 @@ export type SetWriter = {
 
 // A shorter canary turns up by chance in a hexadecimal id or in a byte count, and would fail sound audits.
 const MIN_CANARY_LENGTH = 8;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^sha256:[0-9a-f]{64}$/;
 const STATUSES: readonly Releve["statut"][] = ["ok", "echec", "ignore"];
 

@@ -2,6 +2,7 @@ import { REQUIREMENT_ID } from "../referential/mapping.ts";
 import type { Provenance } from "../referential/types.ts";
 import { isPlainObject } from "./canonical.ts";
 import { maskHeaders, maskUrl } from "./masking.ts";
+import { DATE } from "./records.ts";
 import type { RawEvidence, Scope } from "./records.ts";
 
 export type FieldClass = "enum" | "hote" | "url" | "entetes" | "texte_libre" | "entier" | "booleen" | "jetons";
@@ -37,7 +38,7 @@ const booleen: FieldSpec = { classe: "booleen" };
 const hote: FieldSpec = { classe: "hote" };
 const texte: FieldSpec = { classe: "texte_libre" };
 const exigence: FieldSpec = { classe: "enum", motif: REQUIREMENT_ID };
-const le: FieldSpec = { classe: "enum", motif: /^\d{4}-\d{2}-\d{2}$/ };
+const le: FieldSpec = { classe: "enum", motif: DATE };
 
 const reseauRequete = defineType({
   type: "reseau.requete", provenance: "mesure", collecteur: "reseau", version: 1, niveau: "ressource", diffusion: "exportable",
