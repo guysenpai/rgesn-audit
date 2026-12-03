@@ -30,6 +30,14 @@ for (const [path, status, type, encoding, cache] of routes) {
     assert.ok((await response.text()).length > 0);
   });
 }
+for (const [path] of routes.filter(([, , , encoding]) => encoding === "gzip")) {
+  test(`GET ${path} is at least halved by the compression`, async () => {
+    const response = await get(path);
+    const compressed = Number(response.headers.get("content-length")); // the size on the wire: the body below is already decoded
+    const decoded = (await response.arrayBuffer()).byteLength;
+    assert.ok(compressed * 2 <= decoded, `${compressed} bytes compressed, ${decoded} decoded`);
+  });
+}
 test("the pages link to each other and ask for no icon", async () => {
   const [home, list, record] = await Promise.all(["/", "/liste", "/salaries/4821300977"].map(async (path) => (await get(path)).text()));
   assert.ok(home!.includes('<h1>Accueil</h1>') && home!.includes('<a href="/liste">Salariés</a>'));

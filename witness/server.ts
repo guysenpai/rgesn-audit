@@ -12,21 +12,27 @@ type Answer = { type: string; body: string; cache: string; gzip: boolean; header
 
 const ETAG = '"v1"';
 const HTML = "text/html; charset=utf-8";
+// Plausible repeated lines (rules, functions, list items): real text compresses well, so a gzip body must be smaller than its decoded form.
+const lines = (count: number, line: (n: number) => string) => Array.from({ length: count }, (_, index) => line(index + 1)).join("\n");
+const FOOTER = `<footer><ul>${lines(8, (n) => `<li class="legal">Information ${n} : cette application de démonstration ne conserve aucune donnée réelle.</li>`)}</ul></footer>`;
 const page = (title: string, body: string, scripts: string[]) =>
   `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title><link rel="icon" href="data:,">` +
   `<link rel="stylesheet" href="/static/app.css">${scripts.map((name) => `<script src="/static/${name}.js" defer></script>`).join("")}</head>` +
-  `<body>${body}</body></html>`;
+  `<body>${body}${FOOTER}</body></html>`;
+const CSS = `body { font-family: sans-serif; margin: 2rem; }\n${lines(12, (n) => `.col-${n} { width: ${((n * 100) / 12).toFixed(2)}%; padding: 0 1rem; }`)}\n${lines(8, (n) => `.m-${n} { margin: ${n * 0.25}rem; }`)}`;
+const APP_JS = `document.documentElement.classList.add("js");\n${lines(8, (n) => `function show${n}(element) { element.hidden = false; element.dataset.step = "${n}"; }`)}`;
+const SUIVI_JS = `window.suivi = location.pathname;\n${lines(8, (n) => `function track${n}(detail) { window.suivi = [location.pathname, "event-${n}", detail].join(" "); }`)}`;
 
 const answers = new Map<string, Answer>([
   ["/", { type: HTML, cache: "no-store", gzip: true, body: page("Accueil", '<h1>Accueil</h1><a href="/liste">Salariés</a>', ["app"]) }],
   ["/liste", { type: HTML, cache: "no-store", gzip: true, body: page("Salariés", `<h1>Salariés</h1><p id="salarie"></p><a href="/fiche/${ACCOUNT.id}">Voir la fiche</a>`, ["app", "liste", "suivi"]) }],
   [`/salaries/${ACCOUNT.id}`, { type: HTML, cache: "no-store", gzip: true, body: page(ACCOUNT.nom, `<h1>${ACCOUNT.nom}</h1>`, ["app"]) }],
-  ["/static/app.css", { type: "text/css", cache: "no-cache", gzip: true, headers: { etag: ETAG }, body: "body { font-family: sans-serif; margin: 2rem; }" }],
-  ["/static/app.js", { type: "text/javascript", cache: "max-age=3600", gzip: true, body: 'document.documentElement.classList.add("js");' }],
+  ["/static/app.css", { type: "text/css", cache: "no-cache", gzip: true, headers: { etag: ETAG }, body: CSS }],
+  ["/static/app.js", { type: "text/javascript", cache: "max-age=3600", gzip: true, body: APP_JS }],
   // Defect 6.3: a text resource sent without compression.
   ["/static/liste.js", { type: "text/javascript", cache: "max-age=3600", gzip: false, body: `fetch("/api/salaries/${ACCOUNT.id}?email=${encodeURIComponent(ACCOUNT.email)}").then((response) => response.json()).then((salarie) => { document.getElementById("salarie").textContent = salarie.nom; });` }],
   // Defect 6.2: a static resource that is downloaded again on every visit.
-  ["/static/suivi.js", { type: "text/javascript", cache: "no-store", gzip: true, body: "window.suivi = location.pathname;" }],
+  ["/static/suivi.js", { type: "text/javascript", cache: "no-store", gzip: true, body: SUIVI_JS }],
   // Defect 6.3, and the headers to mask.
   [`/api/salaries/${ACCOUNT.id}`, { type: "application/json", cache: "no-store", gzip: false, headers: { "set-cookie": `session=s-${ACCOUNT.id}; HttpOnly`, "x-user-email": ACCOUNT.email }, body: JSON.stringify({ id: ACCOUNT.id, nom: ACCOUNT.nom }) }],
 ]);
