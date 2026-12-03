@@ -324,3 +324,24 @@ test("the fiche is cited once per criterion, after its requirements, with its li
   assert.ok(text.includes(cited));
   assert.ok(text.indexOf("#### 9.1/b") < text.indexOf(cited));
 });
+
+// Final wave, C1.
+test("a confirmation that is not retained says why, after the contradictions; a retained one says nothing of the kind", () => {
+  const confirmed = (charge: Record<string, unknown>, expire_le = "2027-01-01") => {
+    const s = ipv6Set();
+    const fingerprint = render(s).evaluation.criteres.flatMap(({ exigences }) => exigences).find(({ exigence }) => exigence === "3.3/ipv6")!.empreinte_proposition;
+    s.declaration("declaration.confirmation", { exigence: "3.3/ipv6", proposition: fingerprint, ...charge }, expire_le);
+    return requirementSection(render(s).text, "3.3/ipv6").split("\n");
+  };
+  const cases: [string[], string][] = [
+    [confirmed({ proposition: `sha256:${"0".repeat(64)}` }), "- Confirmation non retenue : la proposition a changé depuis."],
+    [confirmed({}, "2026-12-01"), "- Confirmation non retenue : elle est échue."],
+    [confirmed({ decision: "na" }), "- Confirmation non retenue : sa décision ne s'applique pas à cette proposition."],
+  ];
+  for (const [lines, said] of cases) {
+    const at = lines.indexOf(said);
+    assert.ok(at > 0, said);
+    assert.ok(lines.slice(0, at).some((line) => line.startsWith("- Parcours")) && lines.findIndex((line) => line.startsWith("**Remédiation.**")) > at, said);
+  }
+  assert.ok(!confirmed({}).some((line) => line.startsWith("- Confirmation non retenue")));
+});

@@ -11,6 +11,10 @@ import { motifText } from "./texts.ts";
 const VERDICT_LABELS: Record<Issue | Verdict, string> = { conforme: "conforme", non_conforme: "non conforme", sans_objet: "sans objet (N/A)", na: "sans objet (N/A)" };
 const PROVENANCE_LABELS: Record<Provenance, string> = { mesure: "mesure", configuration: "configuration", declaration: "déclaration" };
 const SOURCES: Record<Provenance, string> = { mesure: "la mesure", configuration: "la configuration", declaration: "une réponse déclarée" };
+// Why a pasted confirmation has no effect.
+const NOT_RETAINED: Record<Exclude<NonNullable<RequirementResult["confirmation"]>["statut"], "retenue">, string> = {
+  proposition_modifiee: "la proposition a changé depuis.", echue: "elle est échue.", decision_non_admise: "sa décision ne s'applique pas à cette proposition.",
+};
 
 type Context = { jeu: EvidenceSet; mapping: Mapping; date: string; findings: Map<Id, Finding>; order: (a: Finding, b: Finding) => number };
 
@@ -160,9 +164,11 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   // A proposed na has no finding behind it: the reasons of the proposal that no bullet above shows get one of their own.
   const shownMotifs = new Set(shown.flatMap(({ motifs }) => motifs.map((motif) => JSON.stringify(motif))));
   const proposalLines = motifLines("Service", result.motifs_proposition.filter((motif) => !shownMotifs.has(JSON.stringify(motif))));
+  const { confirmation } = result;
+  const unretained = confirmation === null || confirmation.statut === "retenue" ? [] : [`- Confirmation non retenue : ${NOT_RETAINED[confirmation.statut]}`];
   const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines,
     // The sentences name no cell, so what repeats from one step or iteration to the next is said once.
-    ...new Set(result.contradictions.map((contradiction) => contradictionLine(contradiction, context))), ...readings];
+    ...new Set(result.contradictions.map((contradiction) => contradictionLine(contradiction, context))), ...unretained, ...readings];
   if (bullets.length > 0) blocks.push(bullets.join("\n"));
 
   const publication = publicationOf(result, context);
