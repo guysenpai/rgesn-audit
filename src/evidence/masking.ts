@@ -95,7 +95,10 @@ function decodeRepeatedly(text: string): string {
 }
 
 // As written too: a combining mark after a canary composes with its last letter, or reorders, in either normal form.
-const NORMALIZATIONS: readonly ((text: string) => string)[] = [(text) => text, (text) => text.normalize("NFC"), (text) => text.normalize("NFD")];
+const NORMAL_FORMS = ["NFC", "NFD"] as const;
+// Normalizing reorders a run of combining marks in a time that grows with the square of its length. No real text, and no canary,
+// holds a run of more than 30 (the Stream-Safe Text Format of UAX #15): a form that does is searched as written only.
+const LONG_MARK_RUN = /\p{M}{31,}/u;
 
 // null when the text has no UTF-8 form (a lone surrogate).
 function encode(text: string): string | null {
@@ -116,11 +119,13 @@ function encode(text: string): string | null {
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
   const decoded = [decodeRuns(text, asWritten), decodeRuns(text, latin1), decodeRepeatedly(text)];
   const forms = [text, ...decoded.flatMap((form) => [form, form.replaceAll("+", " ")])].map((form) => form.toLowerCase());
-  const haystacks = NORMALIZATIONS.map((normalize) => forms.map(normalize));
+  const normalizable = forms.filter((form) => !LONG_MARK_RUN.test(form));
+  const haystacks = [forms, ...NORMAL_FORMS.map((normal) => normalizable.map((form) => form.normalize(normal)))];
   return canaries.flatMap((canary, index) => {
     const needle = canary.toLowerCase();
+    const needles = [needle, ...NORMAL_FORMS.map((normal) => needle.normalize(normal))];
     const encoded = encode(canary)?.toLowerCase();
-    const found = NORMALIZATIONS.some((normalize, rank) => haystacks[rank]!.some((haystack) => haystack.includes(normalize(needle))))
+    const found = haystacks.some((group, rank) => group.some((haystack) => haystack.includes(needles[rank]!)))
       || (encoded !== undefined && [encoded, encoded.replaceAll("%20", "+")].some((form) => forms[0]!.includes(form)));
     return found ? [index] : [];
   });

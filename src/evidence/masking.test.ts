@@ -286,3 +286,27 @@ test("the spellings that the rewrites lost are found again", () => {
   assert.deepEqual(findCanaries("?n=Zo%C3%A9%C3%A", ["Zo\u00e9"]), [0]); // encoded, then cut in the middle of the next character
   assert.deepEqual(findCanaries("?n=%FF%C3%89lodie%20Dupont", ["\u00c9lodie Dupont"]), [0]); // encoded, right after a byte that is not UTF-8
 });
+
+// Part 2, Task 0, follow-up: normalizing reorders a run of combining marks in a time that grows with the square of its length.
+// Two marks of different classes (acute 230, dot below 220), so that every pair is reordered: a run of one mark alone is fast.
+const MARK_PAIR = "̣́";
+test("a canary written plainly among 200,000 combining marks is found without the test timing out", { timeout: 2_000 }, async () => {
+  const run = MARK_PAIR.repeat(50_000); // 100,000 marks on each side
+  assert.deepEqual(findCanaries(`${run}camille.martin@temoin.test${run}`, ["camille.martin@temoin.test", "4821300977"]), [0]);
+  await setTimeout(0); // a timeout cannot stop synchronous code: yielding to the timers lets an expired one fail the test
+});
+test("the same with the marks percent-encoded", { timeout: 2_000 }, async () => {
+  const run = encodeURIComponent(MARK_PAIR).repeat(50_000); // %CC%81%CC%A3
+  assert.deepEqual(findCanaries(`${run}camille.martin@temoin.test${run}`, ["camille.martin@temoin.test", "4821300977"]), [0]);
+  await setTimeout(0);
+});
+test("a text with a run of 30 combining marks is still normalized; with 31 it is searched as written only", () => {
+  const composed = "Zoé-Martin", decomposed = "Zoé-Martin";
+  const after = (marks: number, canary: string) => `x${"́".repeat(marks)} ?n=${canary}`;
+  // 30 marks: a canary is found in the text whatever the normal form of either.
+  assert.deepEqual(findCanaries(after(30, decomposed), [composed]), [0]);
+  assert.deepEqual(findCanaries(after(30, composed), [decomposed]), [0]);
+  // 31 marks: the text is not normalized. A canary is found in the normal form the text writes it in, not in the other one.
+  assert.deepEqual(findCanaries(after(31, decomposed), [composed, decomposed]), [1]);
+  assert.deepEqual(findCanaries(after(31, composed), [composed, decomposed]), [0]);
+});
