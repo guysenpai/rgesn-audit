@@ -1,5 +1,6 @@
 import { parseDocument, YAMLError } from "yaml";
 import { isPlainObject } from "../evidence/canonical.ts";
+import { isRealDate } from "../evidence/records.ts";
 import type { RawEvidence } from "../evidence/records.ts";
 import { evidenceType } from "../evidence/types.ts";
 import type { FieldSpec } from "../evidence/types.ts";
@@ -23,12 +24,6 @@ const KINDS = [
   { list: "confirmations", type: "declaration.confirmation", repeated: "already confirmed" },
 ].map((kind) => ({ ...kind, fields: fieldsOf(kind.type) }));
 type Kind = (typeof KINDS)[number];
-
-// Date.parse rolls 2026-02-30 over to March, so a date that has the shape of the type has to come back as it went in.
-const isRealDate = (value: string) => {
-  const time = Date.parse(value);
-  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
-};
 
 /** Why a non-empty string is outside its field, or undefined. */
 function refusal(name: string, value: string, spec: FieldSpec): string | undefined {

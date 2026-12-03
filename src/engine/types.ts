@@ -26,3 +26,12 @@ export type RequirementResult = {
   constats: Id[]; contradictions: Contradiction[];
   confirmation: { preuve: Id; statut: "retenue" | "proposition_modifiee" | "echue" } | null;
 };
+export type CriterionResult = { id: string; etat: State; verdict: Verdict | null; verdict_propose: Verdict | null; provenance: Provenance | null; exigences: RequirementResult[] };
+export type Ratio = { numerateur: number; denominateur: number };
+export type Aggregate = { profil: string; parcours: string; etape: string; metrique: "requetes" | "octets_transferes"; n: number; min: number; mediane: number; max: number; instable: boolean };
+export type Evaluation = {
+  schema: "evaluation/v1"; id: Id;
+  entrees: { jeu: Id; rgesn: string; mapping_rev: number; checks: string[]; date_evaluation: string; configuration: Id; outil: string };
+  criteres: CriterionResult[]; constats: Finding[]; agregats: Aggregate[];
+  indicateurs: { couverture_evaluation: Ratio; couverture_automatique: Ratio; score: Ratio };
+};
