@@ -283,3 +283,33 @@ test("a symlink to the set is the set", () => {
   for (const output of [link, join(link, "sortie")]) assert.throws(() => replay({ jeu, sortie: output }), /output directory may not be inside the evidence set/, output);
   assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
 });
+test("the set spelled in another letter case is the set (skipped on a case-sensitive volume)", (t) => {
+  const jeu = writeSet(inTmp()).directory;
+  const upper = join(dirname(dirname(jeu)), "JEUX", basename(jeu).toUpperCase());
+  if (!existsSync(upper)) return t.skip("the volume of the temporary directory is case-sensitive");
+  const before = readdirSync(jeu, { recursive: true }).sort();
+  for (const output of [upper, join(upper, "sortie")]) assert.throws(() => replay({ jeu, sortie: output }), /output directory may not be inside the evidence set/, output);
+  assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
+});
+test("a link in the output directory that leads to the set is refused, for evaluations and for rapports", () => {
+  const jeu = writeSet(inTmp()).directory;
+  const before = readdirSync(jeu, { recursive: true }).sort();
+  for (const name of ["evaluations", "rapports"]) {
+    const sortie = inTmp();
+    symlinkSync(jeu, join(sortie, name));
+    assert.throws(() => replay({ jeu, sortie }), /output directory may not be inside the evidence set/, name);
+    assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before, name);
+  }
+});
+test("a path that goes up after a link is where the files really go, and the set is untouched", () => {
+  const jeu = writeSet(inTmp()).directory;
+  const outside = inTmp();
+  const link = join(outside, "lien");
+  symlinkSync(jeu, link);
+  const before = readdirSync(jeu, { recursive: true }).sort();
+  // Written with a template, not join(): join would take the ".." out before replay sees it.
+  const { fichiers } = replay({ jeu, sortie: `${link}/../stray` });
+  assert.ok(fichiers.evaluation.startsWith(join(outside, "stray")) && existsSync(fichiers.evaluation) && existsSync(fichiers.rapport));
+  assert.ok(!existsSync(join(dirname(jeu), "stray")));
+  assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
+});
