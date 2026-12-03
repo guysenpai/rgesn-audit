@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,4 +247,39 @@ test("run as the entry point, the command exits with the code of main; imported,
   const failed = spawnSync(process.execPath, [cli, "rejouer"], { encoding: "utf8" });
   assert.deepEqual([failed.status, failed.stdout], [1, ""]);
   assert.equal(failed.stderr.trimEnd().split("\n").length, 1);
+});
+
+test("an output directory that is the set or inside it is refused before anything is written, whichever way it is spelled", async () => {
+  const sortie = inTmp();
+  const jeu = writeSet(sortie).directory;
+  const before = readdirSync(jeu, { recursive: true }).sort();
+  const cwd = process.cwd();
+  const outputs = [jeu, `${jeu}/`, join(jeu, "sortie"), join(jeu, "..", basename(jeu), "sortie"), join(jeu, "a", "b")];
+  for (const output of outputs) {
+    assert.throws(() => replay({ jeu, sortie: output }), /output directory may not be inside the evidence set/, output);
+    const { code, out, err } = await run(["rejouer", "--jeu", jeu, "--sortie", output]);
+    assert.deepEqual([code, out, err.length], [1, [], 1], output);
+    assert.match(err[0]!, /output directory may not be inside the evidence set/, output);
+    assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before, output);
+  }
+  process.chdir(dirname(jeu)); // a relative path to the same place
+  try {
+    assert.throws(() => replay({ jeu: basename(jeu), sortie: join(basename(jeu), "sortie") }), /output directory may not be inside the evidence set/);
+    assert.throws(() => replay({ jeu, sortie: "." + "/" + basename(jeu) }), /output directory may not be inside the evidence set/);
+  } finally { process.chdir(cwd); }
+  assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
+});
+test("a directory next to the set whose name starts like it, or the one that holds it, is a fine output", () => {
+  const sortie = inTmp();
+  const jeu = writeSet(sortie).directory;
+  assert.doesNotThrow(() => replay({ jeu, sortie: `${jeu}-sortie` }));
+  assert.doesNotThrow(() => replay({ jeu, sortie: join(jeu, "..", "..", "..", basename(sortie)) }));
+});
+test("a symlink to the set is the set", () => {
+  const jeu = writeSet(inTmp()).directory;
+  const link = join(inTmp(), "lien");
+  symlinkSync(jeu, link);
+  const before = readdirSync(jeu, { recursive: true }).sort();
+  for (const output of [link, join(link, "sortie")]) assert.throws(() => replay({ jeu, sortie: output }), /output directory may not be inside the evidence set/, output);
+  assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
 });
