@@ -23,10 +23,10 @@ export function resourceOf({ id, perimetre }: Evidence): string {
   return perimetre.ressource;
 }
 
-type Request ={ url: string; type_ressource: string; type_mime: string | null; encodage: string | null; origine: string; octets_decodes: number };
+type RequestFields = { url: string; type_ressource: string; type_mime: string | null; encodage: string | null; origine: string; octets_decodes: number };
 
 /** The fields the checks read, typed. The kernel checked them on the way in; a set read back is not checked field by field. */
-export function requestOf({ id, charge }: Evidence): Request {
+export function requestOf({ id, charge }: Evidence): RequestFields {
   const { url, type_ressource, type_mime, encodage, origine, octets_decodes } = charge;
   const textOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
   if (typeof url !== "string" || typeof type_ressource !== "string" || !textOrNull(type_mime) || !textOrNull(encodage) || typeof origine !== "string" || typeof octets_decodes !== "number") {
