@@ -43,11 +43,13 @@ export function replay(options: { jeu: string; sortie: string; date?: string }):
   const referentiel = loadReferential();
   const mapping = loadMapping();
   const evaluation = evaluate({ jeu, referentiel, mapping, checks: CHECKS, outil: toolVersion(), date_evaluation: options.date });
+  // Both texts are built before anything is written: an error of either leaves no file.
+  const rapport = renderReport(evaluation, jeu, referentiel, mapping);
   const name = evaluation.id.slice("sha256:".length);
   const fichiers = { evaluation: join(evaluations, `${name}.json`), rapport: join(rapports, `${name}.md`) };
   mkdirSync(evaluations, { recursive: true });
   mkdirSync(rapports, { recursive: true });
   writeFileSync(fichiers.evaluation, canonicalize(evaluation));
-  writeFileSync(fichiers.rapport, renderReport(evaluation, jeu, referentiel, mapping));
+  writeFileSync(fichiers.rapport, rapport);
   return { evaluation, fichiers, avertissements };
 }
