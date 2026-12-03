@@ -34,9 +34,10 @@ function checkObject(path: string, value: unknown): Record<string, unknown> {
   return value;
 }
 
+// Array.from visits a hole as undefined, which each element check then refuses; forEach and map would skip it.
 function checkList(path: string, value: unknown): unknown[] {
   if (!Array.isArray(value)) fail(path, "expected a list");
-  return value;
+  return Array.from(value);
 }
 
 // An identifier is a name that no other item of the same list bears.

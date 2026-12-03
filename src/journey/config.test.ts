@@ -84,6 +84,11 @@ const more: [string, (config: any) => void, RegExp][] = [
   ["an empty host", (c) => { c.hotes_controles = [""]; }, /^hotes_controles\[0\]/],
   ["a host that is not a string", (c) => { c.hotes_controles = [8787]; }, /^hotes_controles\[0\]/],
   ["hosts that are not a list", (c) => { c.hotes_controles = "app.test"; }, /^hotes_controles/],
+  // A list with a hole: forEach and map skip it, so each list is walked by index and the hole is refused like any wrong element.
+  ["a hole among the journeys", (c) => { c.parcours.length = 2; }, /^parcours\[1\]: /],
+  ["a hole among the steps", (c) => { c.parcours[0].etapes.length = 3; }, /^parcours\[0\]\.etapes\[2\]: /],
+  ["a hole among the canaries", (c) => { c.canaris = ["4821300977"]; c.canaris.length = 2; }, /^canaris\[1\]: /],
+  ["a hole among the hosts", (c) => { c.hotes_controles = ["app.test"]; c.hotes_controles.length = 2; }, /^hotes_controles\[1\]: /],
   ["declarations that are not a path", (c) => { c.declarations = 3; }, /^declarations/],
   ["empty declarations", (c) => { c.declarations = ""; }, /^declarations/],
 ];
