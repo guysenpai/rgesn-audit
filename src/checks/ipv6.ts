@@ -13,7 +13,8 @@ export const ipv6: Check = {
     const proofs = hosts.flatMap((hote) => dnsProofsOf(preuves, hote));
     const withoutIpv6 = new Set(proofs.filter(({ adresses_ipv6 }) => adresses_ipv6 === 0).map(({ hote }) => hote));
     const outcome = concludeOf([...requests, ...proofs.map(({ evidence }) => evidence)], [...withoutIpv6].map((sujet) => ({ code: NO_IPV6, sujet })));
-    // An AAAA record does not show that the service works with IPv4 off (ADR-002 D4): conforme stays a proposal.
-    return outcome.issue === "conforme" ? { ...outcome, force: "propose", motifs: [{ code: UNTESTED, sujet: null }] } : outcome;
+    // An AAAA record does not show that the service works with IPv4 off (ADR-002 D4): conforme stays a proposal. It names each host,
+    // so that its fingerprint changes when a host is added and a confirmation of the old hosts no longer holds (ADR-001 D5).
+    return outcome.issue === "conforme" ? { ...outcome, force: "propose", motifs: hosts.map((sujet) => ({ code: UNTESTED, sujet })) } : outcome;
   },
 };

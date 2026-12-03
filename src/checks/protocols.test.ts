@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Check } from "./registry.ts";
 import type { Evidence } from "../evidence/records.ts";
-import { makeSet } from "../testing/sets.ts";
+import { evaluateRequirement } from "../engine/requirement.ts";
+import { makeSet, requirement } from "../testing/sets.ts";
 import { https } from "./https.ts";
 import { ipv6 } from "./ipv6.ts";
 import { tls13 } from "./tls-1-3.ts";
@@ -32,7 +33,7 @@ test("tls-1-3: every origin must negotiate TLS 1.3", () => {
 });
 test("ipv6: a host without an IPv6 address is non conforme; otherwise conforme is only proposed", () => {
   assert.deepEqual(judge(ipv6, ["https://app.test/a", "https://cdn.test/b"], [dns("app.test", 1), dns("cdn.test", 0)]), ["non_conforme", "etabli", ["hote_sans_ipv6 cdn.test"]]);
-  assert.deepEqual(judge(ipv6, ["https://app.test/a", "https://cdn.test/b"], [dns("app.test", 2), dns("cdn.test", 1)]), ["conforme", "propose", ["sans_test_ipv4_desactive null"]]);
+  assert.deepEqual(judge(ipv6, ["https://app.test/a", "https://cdn.test/b"], [dns("app.test", 2), dns("cdn.test", 1)]), ["conforme", "propose", ["sans_test_ipv4_desactive app.test", "sans_test_ipv4_desactive cdn.test"]]);
   assert.deepEqual(judge(ipv6, []), ["sans_objet", "etabli", []]);
   assert.throws(() => judge(ipv6, ["https://app.test/a"]), /hote\.dns.*app\.test/);
 });
@@ -75,7 +76,7 @@ test("every evidence about a host or an origin is judged: one counter-example is
   }
   // Two faulty evidence about one host are still one reason; two good ones are still a proposed conforme.
   assert.deepEqual(run(ipv6, [dns("app.test", 0), dns("app.test", 0)]), ["non_conforme", "etabli", ["hote_sans_ipv6 app.test"], 3]);
-  assert.deepEqual(run(ipv6, [dns("app.test", 1), dns("app.test", 2)]), ["conforme", "propose", ["sans_test_ipv4_desactive null"], 3]);
+  assert.deepEqual(run(ipv6, [dns("app.test", 1), dns("app.test", 2)]), ["conforme", "propose", ["sans_test_ipv4_desactive app.test"], 3]);
 });
 test("an outcome cites the requests and the host evidence it read, with motifs the check declares", () => {
   const s = makeSet();
@@ -99,4 +100,22 @@ test("an outcome cites the requests and the host evidence it read, with motifs t
   // A proposed conforme carries a declared motif as well.
   const proposed = ipv6.run({ cellule: cell, preuves: [...requests, ...hosts(dns("app.test", 1), dns("cdn.test", 1))], configuration });
   assert.deepEqual([proposed.issue, proposed.force, proposed.motifs.filter(({ code }) => !ipv6.motifs.includes(code))], ["conforme", "propose", []]);
+});
+
+// Final wave, B1: the proposal of ipv6 names the hosts it covers, so its fingerprint follows them (ADR-001 D5).
+test("ipv6: a confirmation retained for one host is a modified proposal once a second host appears", () => {
+  const IPV6 = requirement("3.3/ipv6", { nature: "mesure", maille: "etape", checks: ["ipv6@1"] });
+  const build = (hosts: string[], fingerprint?: string | null) => {
+    const s = makeSet(); s.relevesOk();
+    for (const etape of ["a", "b"]) for (const hote of hosts) s.requete({ parcours: "p", etape }, { url: `https://${hote}/x` });
+    for (const hote of hosts) s.hote(...dns(hote, 1));
+    if (fingerprint) s.declaration("declaration.confirmation", { exigence: "3.3/ipv6", proposition: fingerprint }, "2027-01-01");
+    const jeu = s.build();
+    return evaluateRequirement(IPV6, { jeu, checks: [ipv6], configuration: jeu.contextes[0]!.configuration, date_evaluation: "2026-12-02" }).resultat;
+  };
+  const proposed = build(["app.test"]);
+  assert.deepEqual([proposed.etat, proposed.verdict_propose, proposed.motifs_proposition], ["a_confirmer", "conforme", [{ code: "sans_test_ipv4_desactive", sujet: "app.test" }]]);
+  assert.deepEqual([build(["app.test"], proposed.empreinte_proposition).etat, build(["app.test"], proposed.empreinte_proposition).confirmation?.statut], ["evalue", "retenue"]);
+  const widened = build(["app.test", "cdn.test"], proposed.empreinte_proposition);
+  assert.deepEqual([widened.etat, widened.confirmation?.statut], ["a_confirmer", "proposition_modifiee"]);
 });

@@ -53,7 +53,7 @@ test("a non-conformity shows its citation, its resources, the contradiction, the
 test("a proposal shows the entry to paste, with its fingerprint", () => {
   const { text } = report();
   for (const line of ["#### 3.3/ipv6 : à confirmer (proposé : conforme)", '  - exigence: "3.3/ipv6"', "    decision: conforme",
-    '    proposition: "sha256:db296d73efc543366a0b2e5cc550043fe9b77d8ff98d1287b9bfee3c807ea1d2"', "    le: 2026-12-02", "    expire_le: 2027-12-02"]) assert.ok(text.includes(line), line);
+    '    proposition: "sha256:5c090fce0899052384dcd50975ccfc30abdeb171f217b82aa9fcd615b33f4624"', "    le: 2026-12-02", "    expire_le: 2027-12-02"]) assert.ok(text.includes(line), line);
 });
 test("a conforme criterion stays short, and shows what is to be published", () => {
   const { text } = report();
