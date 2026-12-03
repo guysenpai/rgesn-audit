@@ -70,15 +70,23 @@ function headerBlocks({ id, entrees }: Evaluation): string[] {
 }
 
 // A row per step and profile as the plan lists them; the aggregates come sorted by name, not in that order.
-function measureBlocks({ agregats }: Evaluation, { plan }: EvidenceSet): string[] {
+function measureBlocks({ agregats }: Evaluation, { plan, releves }: EvidenceSet): string[] {
   const value = (profil: string, parcours: string, etape: string, metrique: "requetes" | "octets_transferes") => {
     const aggregate = agregats.find((candidate) => candidate.profil === profil && candidate.parcours === parcours && candidate.etape === etape && candidate.metrique === metrique);
     if (aggregate === undefined) return "non mesuré";
     return aggregate.instable ? `${aggregate.mediane} (de ${aggregate.min} à ${aggregate.max})` : `${aggregate.mediane}`;
   };
-  const rows = plan.parcours.flatMap((journey) => journey.etapes.flatMap((etape) => plan.profils.map(({ nom }) =>
-    `| ${journey.id} | ${etape.id} | ${nom} | ${value(nom, journey.id, etape.id, "requetes")} | ${value(nom, journey.id, etape.id, "octets_transferes")} |`)));
+  const cells = plan.parcours.flatMap((journey) => journey.etapes.flatMap((etape) => plan.profils.map(({ nom }) => ({ parcours: journey.id, etape: etape.id, profil: nom }))));
+  const rows = cells.map(({ parcours, etape, profil }) =>
+    `| ${parcours} | ${etape} | ${profil} | ${value(profil, parcours, etape, "requetes")} | ${value(profil, parcours, etape, "octets_transferes")} |`);
+  // The requests the network collector left out of a step, the largest count over the iterations.
+  const ignored = cells.flatMap(({ parcours, etape, profil }) => {
+    const most = Math.max(0, ...releves.filter((releve) => releve.collecteur === "reseau" && releve.coord.profil === profil && releve.perimetre.niveau === "etape"
+      && releve.perimetre.parcours === parcours && releve.perimetre.etape === etape).map(({ ignorees }) => ignorees));
+    return most > 0 ? [`- Parcours ${codeSpan(parcours)}, étape ${codeSpan(etape)}, profil ${codeSpan(profil)} : ${most}`] : [];
+  });
   return ["## Mesures", ["| Parcours | Étape | Profil | Requêtes | Octets transférés |", "|---|---|---|---|---|", ...rows].join("\n"),
+    ...(ignored.length > 0 ? [["Requêtes ignorées (encore en cours ou en échec à la fin de l'étape) :", ...ignored].join("\n")] : []),
     "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."];
 }
 

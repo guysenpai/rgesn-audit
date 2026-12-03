@@ -355,3 +355,22 @@ test("a proposed verdict has its reading of Constat too: 6.3 with nothing under 
   assert.ok(section.startsWith("#### 6.3/compression-texte : à confirmer (proposé : sans objet (N/A))\n"), section);
   assert.ok(section.includes("\n- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. "), section);
 });
+
+// Final wave, C4.
+test("ignored requests are listed after the table of measures, per step and profile in the order of the plan, with the largest count over the iterations", () => {
+  const profils = ["chromium-froid", "chromium-chaud"];
+  const ignored: Record<string, number> = { "chromium-froid p a 1": 2, "chromium-froid p a 2": 1, "chromium-chaud q c 2": 3 };
+  const s = makeSet({ iterations: 2, profils });
+  for (const profil of profils) {
+    for (const [parcours, etape] of [["p", "a"], ["p", "b"], ["q", "c"]] as const) {
+      for (const iteration of [1, 2]) s.releve("reseau", "ok", { profil, parcours, etape, iteration }, ignored[`${profil} ${parcours} ${etape} ${iteration}`] ?? 0);
+    }
+    s.releve("hote", "ok", { profil }, 5); // not a request of a step
+  }
+  const { text } = render(s);
+  const measures = text.slice(text.indexOf("## Mesures"), text.indexOf("## Indicateurs"));
+  assert.ok(measures.includes(["| q | c | chromium-chaud | 0 | 0 |", "", "Requêtes ignorées (encore en cours ou en échec à la fin de l'étape) :",
+    "- Parcours `p`, étape `a`, profil `chromium-froid` : 2", "- Parcours `q`, étape `c`, profil `chromium-chaud` : 3", "",
+    "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."].join("\n")), measures);
+  assert.ok(!render(ipv6Set()).text.includes("Requêtes ignorées"));
+});

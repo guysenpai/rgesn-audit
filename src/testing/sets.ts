@@ -58,12 +58,12 @@ export function makeSet(spec: SetSpec = {}) {
   }
 
   // At the service, the coordinates of the collector's evidence, as the kernel requires: a declaration's are null, a host's are of the measure pass.
-  function releve(collecteur: string, statut: Releve["statut"], cell: CellRef | { profil: string } = { profil: REFERENCE_PROFILE }): void {
+  function releve(collecteur: string, statut: Releve["statut"], cell: CellRef | { profil: string } = { profil: REFERENCE_PROFILE }, ignorees = 0): void {
     const where: Pick<Releve, "coord" | "perimetre"> = "parcours" in cell
       ? { coord: { profil: cell.profil ?? REFERENCE_PROFILE, passe: "mesure", iteration: cell.iteration ?? 1 }, perimetre: { niveau: "etape", parcours: cell.parcours, etape: cell.etape } }
       : { coord: placementOfReleve(collecteur, "service") === "declaration" ? { profil: null, passe: null, iteration: null } : { profil: cell.profil, passe: "mesure", iteration: null },
         perimetre: { niveau: "service" } };
-    const draft: Omit<Releve, "id" | "preuves"> = { schema: SCHEMA, contexte: context.id, collecteur, version: 1, ...where, statut, ignorees: 0 };
+    const draft: Omit<Releve, "id" | "preuves"> = { schema: SCHEMA, contexte: context.id, collecteur, version: 1, ...where, statut, ignorees };
     releves.set(JSON.stringify(draft), draft);
   }
 
