@@ -88,6 +88,13 @@ test("a canary too short to be searched is refused; an aborted set leaves nothin
   set.abort();
   assert.deepEqual(readdirSync(join(directory, "jeux")), []);
 });
+// Part 2, Task 0, fix round 1: the canary search normalizes each canary whole, which a run of marks longer than real text holds would make slow.
+test("a canary that holds a run of more than 30 combining marks is refused by its rank, never its text", () => {
+  const marks = (count: number) => "\u0301".repeat(count);
+  assert.throws(() => openSet({ directory: tmp(), canaries: ["4821300977", `secret-name${marks(31)}`] }),
+    (error: Error) => error.message === "canary 1 holds a run of more than 30 combining marks");
+  openSet({ directory: tmp(), canaries: [`secret-name${marks(30)}`] }).abort();
+});
 
 // ---- Everything below goes beyond the tests of the brief: one test per rule or decision they leave out.
 

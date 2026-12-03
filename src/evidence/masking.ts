@@ -100,11 +100,14 @@ const NORMAL_FORMS = ["NFC", "NFD"] as const;
 // Normalizing reorders a run of combining marks in a time that grows with the square of its length. No real text, and no canary,
 // holds a run of more than 30 (the Stream-Safe Text Format of UAX #15): a longer run is left as written, the text around it is normalized.
 // A run is matched from its first mark only, so that it is read once whatever its length, and its end is found without a quantifier.
-const MAX_MARK_RUN = 30;
+export const MAX_MARK_RUN = 30;
 const LONG_RUN_START = new RegExp(`(?<!\\p{M})\\p{M}{${MAX_MARK_RUN + 1}}`, "gu");
 const NOT_A_MARK = /\P{M}/gu;
 // No combining mark is below U+0300: a text without such a character, the usual line, is not scanned (the scan costs more than the rest).
 const MAY_HOLD_A_MARK = /[^\x00-\u02ff]/;
+
+/** Whether the text holds a run of more than MAX_MARK_RUN combining marks: no real text does. */
+export const holdsLongMarkRun = (text: string) => MAY_HOLD_A_MARK.test(text) && text.search(LONG_RUN_START) !== -1;
 
 // The text cut at its runs of more than 30 marks: each piece between them, followed by the run after it ("" after the last piece).
 function cutAtLongRuns(text: string): [piece: string, run: string][] {

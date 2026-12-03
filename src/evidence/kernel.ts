@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { join } from "node:path";
 import { canonicalize, hashOf, hexOf, ID, rootOf, withId } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
-import { createTokenizer, findCanaries } from "./masking.ts";
+import { createTokenizer, findCanaries, holdsLongMarkRun, MAX_MARK_RUN } from "./masking.ts";
 import { DATE, FILES, NAME, SCHEMA, vouchesFor } from "./records.ts";
 import type { Configuration, Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
 import { asHost, EVIDENCE_TYPES, EvidenceRefused, evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
@@ -140,6 +140,8 @@ export function openSet(options: KernelOptions): SetWriter {
   const canaries = options.canaries ?? [];
   canaries.forEach((canary, rank) => {
     if ([...canary].length < MIN_CANARY_LENGTH) throw new Error(`canary ${rank} is shorter than ${MIN_CANARY_LENGTH} characters`);
+    // The search normalizes each canary whole: a run longer than real text holds would make it slow (masking.ts).
+    if (holdsLongMarkRun(canary)) throw new Error(`canary ${rank} holds a run of more than ${MAX_MARK_RUN} combining marks`);
   });
   const now = options.now ?? (() => new Date());
   const tokenize = createTokenizer(options.tokenKey ?? randomBytes(32));
