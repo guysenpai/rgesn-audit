@@ -53,10 +53,10 @@ export function tlsOf({ id, charge }: Evidence): TlsFields {
   return { hote, port, protocole };
 }
 
-/** The evidence of that type about a host. The hote relevé was ok, so it exists; its absence is a defect of the set, not a finding. */
-export function proofOf(preuves: readonly Evidence[], type: "hote.dns" | "hote.tls", about: string, isAbout: (evidence: Evidence) => boolean): Evidence {
-  const found = ofType(preuves, type).find(isAbout);
-  if (found === undefined) throw new Error(`no ${type} evidence for ${about}`);
+/** Every evidence of that type about a host. The hote relevé was ok, so there is one at least; none is a defect of the set, not a finding. */
+export function proofsOf(preuves: readonly Evidence[], type: "hote.dns" | "hote.tls", about: string, isAbout: (evidence: Evidence) => boolean): Evidence[] {
+  const found = ofType(preuves, type).filter(isAbout);
+  if (found.length === 0) throw new Error(`no ${type} evidence for ${about}`);
   return found;
 }
 

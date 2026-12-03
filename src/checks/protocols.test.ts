@@ -60,6 +60,23 @@ test("tls-1-3: the TLS evidence is that of the same host and the same port", () 
   // The evidence of another port of the same host does not stand in for a missing one.
   assert.throws(() => judge(tls13, ["https://app.test:8443/a"], [tls("app.test", "TLSv1.3")]), /hote\.tls.*app\.test:8443/);
 });
+test("every evidence about a host or an origin is judged: one counter-example is enough, in whichever order", () => {
+  const at = { parcours: "p", etape: "a" };
+  const run = (check: Check, hosts: (readonly ["hote.dns" | "hote.tls", Record<string, unknown>])[]) => {
+    const s = makeSet();
+    const request = s.requete(at, { url: "https://app.test/a" });
+    const proofs = hosts.map(([type, charge]) => s.hote(type, charge));
+    const outcome = check.run({ cellule: cell, preuves: [request, ...proofs], configuration });
+    return [outcome.issue, outcome.force, outcome.motifs.map((m) => `${m.code} ${m.sujet}`), outcome.preuves.length];
+  };
+  for (const order of [[0, 2], [2, 0]]) {
+    assert.deepEqual(run(ipv6, order.map((n) => dns("app.test", n))), ["non_conforme", "etabli", ["hote_sans_ipv6 app.test"], 3]);
+    assert.deepEqual(run(tls13, order.map((n) => tls("app.test", n === 0 ? "TLSv1.2" : "TLSv1.3"))), ["non_conforme", "etabli", ["tls_1_3_non_negocie app.test:443"], 3]);
+  }
+  // Two faulty evidence about one host are still one reason; two good ones are still a proposed conforme.
+  assert.deepEqual(run(ipv6, [dns("app.test", 0), dns("app.test", 0)]), ["non_conforme", "etabli", ["hote_sans_ipv6 app.test"], 3]);
+  assert.deepEqual(run(ipv6, [dns("app.test", 1), dns("app.test", 2)]), ["conforme", "propose", ["sans_test_ipv4_desactive null"], 3]);
+});
 test("an outcome cites the requests and the host evidence it read, with motifs the check declares", () => {
   const s = makeSet();
   const at = { parcours: "p", etape: "a" };
