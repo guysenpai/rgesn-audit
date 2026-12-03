@@ -20,6 +20,8 @@ function required<T>(value: T | null | undefined, message: string): T {
   return value;
 }
 
+const findingOf = (id: Id, { findings }: Context): Finding => required(findings.get(id), `finding ${id} is not in the evaluation`);
+
 /** The label of a state, with its provenance when it has one: the report and the command line say the same thing. */
 export function stateLabel({ etat, verdict, verdict_propose, provenance }: Pick<CriterionResult, "etat" | "verdict" | "verdict_propose" | "provenance">): string {
   switch (etat) {
@@ -126,32 +128,32 @@ function findingLines(finding: Finding, iterations: number): string[] {
 }
 
 // The discarded finding comes first: "a declared answer says conforme, the measure says non conforme".
-function contradictionLine({ nature, retenu, ecarte }: Contradiction, { findings }: Context): string {
+function contradictionLine({ nature, retenu, ecarte }: Contradiction, context: Context): string {
   if (nature === "instabilite") return "- Instabilité : les itérations d'au moins une étape ne donnent pas le même résultat. Le résultat non conforme est retenu.";
   if (nature === "proposition_contredite") return "- La confirmation contredit la proposition de Constat.";
-  const kept = required(findings.get(retenu), `finding ${retenu} is not in the evaluation`);
-  const dropped = required(findings.get(ecarte), `finding ${ecarte} is not in the evaluation`);
+  const kept = findingOf(retenu, context);
+  const dropped = findingOf(ecarte, context);
   const source = SOURCES[kept.provenance];
   return `- Contradiction : ${SOURCES[dropped.provenance]} dit « ${VERDICT_LABELS[dropped.issue]} », ${source} dit « ${VERDICT_LABELS[kept.issue]} ». ${source.charAt(0).toUpperCase()}${source.slice(1)} est retenue.`;
 }
 
 // What the team wrote to publish: the field of the evidence the retained declared finding cites, found in the set by its id.
-function publicationOf(result: RequirementResult, { jeu, findings }: Context): string | undefined {
+function publicationOf(result: RequirementResult, context: Context): string | undefined {
   if (result.verdict !== "conforme") return undefined;
-  const answer = result.constats.map((id) => required(findings.get(id), `finding ${id} is not in the evaluation`))
+  const answer = result.constats.map((id) => findingOf(id, context))
     .find(({ provenance, force, issue }) => provenance === "declaration" && force === "etabli" && issue === "conforme");
   if (answer === undefined) return undefined;
-  const text = answer.preuves.map((id) => required(jeu.preuves.find((evidence) => evidence.id === id), `evidence ${id} is not in the set`).charge.publication).find((value) => typeof value === "string");
+  const text = answer.preuves.map((id) => required(context.jeu.preuves.find((evidence) => evidence.id === id), `evidence ${id} is not in the set`).charge.publication).find((value) => typeof value === "string");
   return typeof text === "string" ? text : undefined;
 }
 
 const needsHelp = ({ etat, verdict }: RequirementResult): boolean => verdict === "non_conforme" || etat === "a_confirmer";
 
 function requirementBlocks(result: RequirementResult, requirement: Requirement, context: Context): string[] {
-  const { findings, jeu } = context;
+  const { jeu } = context;
   const blocks = [`#### ${result.exigence} : ${stateLabel(result)}`, ...requirement.citations.map(({ texte }) => quote([texte]))];
   // The established non-conformities, and the proposals while the requirement waits for a confirmation.
-  const shown = result.constats.map((id) => required(findings.get(id), `finding ${id} is not in the evaluation`))
+  const shown = result.constats.map((id) => findingOf(id, context))
     .filter(({ issue, force }) => (issue === "non_conforme" && force === "etabli") || (result.etat === "a_confirmer" && force === "propose")).sort(context.order);
   const readings = result.verdict === null && result.verdict_propose === null ? []
     : requirement.seuils.flatMap(({ nature, justification }) => (nature === "interprete" && justification !== undefined ? [`- Lecture de Constat : ${justification}`] : []));
