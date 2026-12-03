@@ -21,6 +21,9 @@ const OPPOSED: Partial<Record<Issue | Verdict, Issue>> = { conforme: "non_confor
 
 const atLeast = (provenance: Provenance, level: Provenance) => PROVENANCE_RANK[provenance] >= PROVENANCE_RANK[level];
 
+/** The weakest of a non-empty list of provenances (ADR-001 D4 rule 6): what a conforme verdict shows. */
+export const weakestOf = (provenances: readonly Provenance[]) => provenances.reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
+
 const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations }, (_, index) => index + 1);
 
 // UTF-16 code units, no locale: the same order on every machine.
@@ -216,8 +219,7 @@ function decide(requirement: Requirement, outcomes: readonly CellOutcome[], prop
   if (critical.some(({ failed }) => failed)) return settled("erreur", null, null);
   const found = critical.flatMap(({ retained }) => retained ?? []);
   if (found.length === critical.length && found.some(({ issue }) => issue === "conforme")) {
-    const weakest = found.map(({ provenance }) => provenance).reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
-    return settled("evalue", "conforme", weakest);
+    return settled("evalue", "conforme", weakestOf(found.map(({ provenance }) => provenance)));
   }
   // Case e, before f: only a human confirmation is missing. Unlike counting, covering needs a complete cell even for a proposed
   // non_conforme: a confirmation may decide against it, and must never stand in for a missing measure.

@@ -5,7 +5,7 @@ import { covers, isRealDate } from "../evidence/records.ts";
 import type { Configuration, Evidence, EvidenceSet, Releve } from "../evidence/records.ts";
 import { WEIGHTS } from "../referential/types.ts";
 import type { Criterion, Mapping, Provenance, Referential } from "../referential/types.ts";
-import { evaluateRequirement } from "./requirement.ts";
+import { evaluateRequirement, weakestOf } from "./requirement.ts";
 import type { Aggregate, CriterionResult, Evaluation, Finding, Ratio, RequirementResult } from "./types.ts";
 
 export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mapping: Mapping; checks: readonly Check[]; outil: string; date_evaluation?: string; configuration?: Configuration };
@@ -13,8 +13,6 @@ export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mappin
 // From the weakest to the strongest (ADR-001 D4): the worst requirement decides.
 const RANK = ["na", "conforme", "a_confirmer", "non_evalue", "erreur", "non_conforme"] as const;
 type Standing = (typeof RANK)[number];
-// shortcut: the order of PROVENANCE_RANK in requirement.ts, which this task may not touch; define it once when that file next changes.
-const WEAKEST_FIRST: readonly Provenance[] = ["declaration", "configuration", "mesure"];
 
 // UTF-16 code units, no locale: the same order on every machine.
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -30,7 +28,8 @@ function standingOf({ exigence, etat, verdict }: RequirementResult): Standing {
 // ADR-001 D4 rule 6: for non_conforme, what establishes it, the first in the mapping's order; for conforme and na, the weakest.
 function provenanceOf(standing: Standing, exigences: readonly RequirementResult[]): Provenance | null {
   if (standing === "non_conforme") return exigences.find(({ verdict }) => verdict === "non_conforme")?.provenance ?? null;
-  if (standing === "conforme" || standing === "na") return WEAKEST_FIRST.find((provenance) => exigences.some((exigence) => exigence.provenance === provenance)) ?? null;
+  // Every requirement of a conforme or na criterion is evalue, so each has a provenance.
+  if (standing === "conforme" || standing === "na") return weakestOf(exigences.flatMap(({ provenance }) => provenance ?? []));
   return null;
 }
 
