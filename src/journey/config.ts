@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Page } from "playwright";
+import { isPlainObject } from "../evidence/canonical.ts";
+import { canaryDefect } from "../evidence/kernel.ts";
+import { NAME } from "../evidence/records.ts";
+import { asHost, quoted } from "../evidence/types.ts";
+
+export type Step = { id: string; run(page: Page): Promise<void> };
+export type Journey = { id: string; critique: boolean; etapes: Step[] };
+export type AuditConfig = {
+  url: string;                // absolute http(s) URL of the audited service
+  hotes_controles?: string[]; // default: the host of `url`
+  parcours: Journey[];
+  iterations?: number;        // default 1
+  canaris?: string[];         // values that must never reach the set
+  declarations?: string;      // path of the yaml file, relative to the config file; default "ecoconception.yaml"
+};
+
+const DEFAULT_DECLARATIONS = "ecoconception.yaml";
+
+// The message starts with the path of the field and says why. It holds no value that was written (a canary above all), except the name of an unknown field.
+function fail(path: string, reason: string): never {
+  throw new Error(path === "" ? reason : `${path}: ${reason}`);
+}
+
+function checkFields(path: string, value: Record<string, unknown>, known: readonly string[]) {
+  for (const key of Object.keys(value)) if (!known.includes(key)) fail(path, `unknown field ${quoted(key)}`);
+}
+
+function checkObject(path: string, value: unknown): Record<string, unknown> {
+  if (!isPlainObject(value)) fail(path, "expected an object");
+  return value;
+}
+
+function checkList(path: string, value: unknown): unknown[] {
+  if (!Array.isArray(value)) fail(path, "expected a list");
+  return value;
+}
+
+// An identifier is a name that no other item of the same list bears.
+function checkId(path: string, value: unknown, seen: Set<string>) {
+  if (typeof value !== "string" || !NAME.test(value)) fail(path, "expected a name in lowercase letters and digits, joined by hyphens");
+  if (seen.has(value)) fail(path, "appears twice in the list");
+  seen.add(value);
+}
+
+function checkStep(path: string, value: unknown, seen: Set<string>) {
+  const step = checkObject(path, value);
+  checkFields(path, step, ["id", "run"]);
+  checkId(`${path}.id`, step.id, seen);
+  if (typeof step.run !== "function") fail(`${path}.run`, "expected a function");
+}
+
+function checkJourney(path: string, value: unknown, seen: Set<string>): boolean {
+  const journey = checkObject(path, value);
+  checkFields(path, journey, ["id", "critique", "etapes"]);
+  checkId(`${path}.id`, journey.id, seen);
+  if (typeof journey.critique !== "boolean") fail(`${path}.critique`, "expected true or false");
+  const steps = checkList(`${path}.etapes`, journey.etapes);
+  if (steps.length === 0) fail(`${path}.etapes`, "expected at least one step");
+  const names = new Set<string>();
+  steps.forEach((step, index) => checkStep(`${path}.etapes[${index}]`, step, names));
+  return journey.critique;
+}
+
+function checkAudit(value: unknown): void {
+  const config = checkObject("", value);
+  checkFields("", config, ["url", "hotes_controles", "parcours", "iterations", "canaris", "declarations"]);
+  if (typeof config.url !== "string" || !URL.canParse(config.url) || !/^https?:$/.test(new URL(config.url).protocol)) fail("url", "expected an absolute http or https URL");
+  const journeys = checkList("parcours", config.parcours);
+  if (journeys.length === 0) fail("parcours", "expected at least one journey");
+  const names = new Set<string>();
+  const critical = journeys.map((journey, index) => checkJourney(`parcours[${index}]`, journey, names));
+  if (!critical.includes(true)) fail("parcours", "expected a critical journey: with none, nothing could be conforme"); // the kernel refuses such a plan
+  const { iterations } = config;
+  if (iterations !== undefined && !(typeof iterations === "number" && Number.isSafeInteger(iterations) && iterations >= 1)) fail("iterations", "expected an integer of at least 1");
+  if (config.hotes_controles !== undefined) checkList("hotes_controles", config.hotes_controles).forEach((host, index) => {
+    if (typeof host !== "string" || asHost(host) !== host) fail(`hotes_controles[${index}]`, "expected a host name in lowercase, without scheme, port or path");
+  });
+  if (config.canaris !== undefined) checkList("canaris", config.canaris).forEach((canary, index) => {
+    if (typeof canary !== "string") fail(`canaris[${index}]`, "expected a string");
+    const defect = canaryDefect(canary);
+    if (defect !== undefined) fail(`canaris[${index}]`, `the canary ${defect}`);
+  });
+  if (config.declarations !== undefined && (typeof config.declarations !== "string" || config.declarations === "")) fail("declarations", "expected the path of a file");
+}
+
+/** Returns the description it is given, after checking it; throws on the first field that is wrong. */
+export function defineAudit(config: AuditConfig): AuditConfig {
+  checkAudit(config);
+  return config;
+}
+
+// A missing file is an answer (null); any other failure to read it is not.
+function readIfPresent(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** Imports the default export of a config file. `yaml` is the text of the declarations file, null when the default file does not exist. */
+export async function loadConfig(path: string): Promise<{ config: AuditConfig; yaml: string | null }> {
+  const file = resolve(path);
+  const config = defineAudit((await import(pathToFileURL(file).href)).default); // what the file exports is checked, whatever it is
+  const declarations = resolve(dirname(file), config.declarations ?? DEFAULT_DECLARATIONS);
+  const yaml = readIfPresent(declarations);
+  if (yaml === null && config.declarations !== undefined) throw new Error(`declarations: no file at ${declarations}`);
+  return { config, yaml };
+}

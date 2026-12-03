@@ -1,0 +1,131 @@
+import { test } from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseDeclarations } from "../declaration/yaml.ts";
+import { loadMapping } from "../referential/load.ts";
+import { type AuditConfig, defineAudit, loadConfig } from "./config.ts";
+
+const run = async () => {};
+const valid = (): AuditConfig => ({ url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run }, { id: "b", run }] }] });
+const broken = (change: (config: any) => void) => { const config = valid(); change(config); return () => defineAudit(config); };
+const scratch = (t: TestContext) => {
+  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+};
+
+test("a valid description is returned as it is", () => {
+  const config = valid();
+  assert.equal(defineAudit(config), config);
+});
+const refusals: [string, (config: any) => void, RegExp][] = [
+  ["a typo in a field", (c) => { c.parcour = []; }, /unknown field "parcour"/],
+  ["a relative URL", (c) => { c.url = "/app"; }, /^url/],
+  ["another scheme", (c) => { c.url = "ftp://app.test"; }, /^url/],
+  ["no journey", (c) => { c.parcours = []; }, /^parcours/],
+  ["no step", (c) => { c.parcours[0].etapes = []; }, /^parcours\[0\]\.etapes/],
+  ["an id that is not kebab-case", (c) => { c.parcours[0].etapes[1].id = "Liste"; }, /^parcours\[0\]\.etapes\[1\]\.id/],
+  ["the same step twice", (c) => { c.parcours[0].etapes[1].id = "a"; }, /^parcours\[0\]\.etapes\[1\]\.id.*twice/],
+  ["a step that is not a function", (c) => { c.parcours[0].etapes[0].run = "goto"; }, /^parcours\[0\]\.etapes\[0\]\.run/],
+  ["a missing critique", (c) => { delete c.parcours[0].critique; }, /^parcours\[0\]\.critique/],
+  ["half an iteration", (c) => { c.iterations = 1.5; }, /^iterations/],
+  ["zero iteration", (c) => { c.iterations = 0; }, /^iterations/],
+  ["a host with a scheme", (c) => { c.hotes_controles = ["https://app.test"]; }, /^hotes_controles\[0\]/],
+];
+for (const [name, change, pattern] of refusals) test(`refuses: ${name}`, () => assert.throws(broken(change), (error: Error) => pattern.test(error.message)));
+test("a canary that is too short is refused without being quoted", () => {
+  assert.throws(broken((c) => { c.canaris = ["4821300977", "zq"]; }), (error: Error) => /^canaris\[1\]/.test(error.message) && !error.message.includes("zq"));
+});
+
+test("the witness description loads, with its declarations", async () => {
+  const { config, yaml } = await loadConfig("witness/constat.config.ts");
+  assert.equal(config.url, "http://127.0.0.1:8787");
+  assert.deepEqual(config.parcours.map((p) => [p.id, p.critique, p.etapes.map((e) => e.id)]), [["consulter-salaries", true, ["accueil", "liste", "fiche"]]]);
+  assert.deepEqual(config.canaris, ["4821300977", "camille.martin@temoin.test", "Camille Martin"]);
+  const { preuves, erreurs } = parseDeclarations(yaml!, loadMapping());
+  assert.deepEqual(erreurs, []);
+  assert.deepEqual(preuves.map((p) => p.charge.exigence), ["1.3/referent-identifie", "1.3/contact-publie", "3.3/adequation-protocoles", "3.3/protocoles-documentes", "6.2/strategie-cache-documentee", "6.3/compression-texte"]);
+});
+test("declarations: the default file may be absent, a named one may not", async (t) => {
+  const directory = scratch(t);
+  const source = (extra: string) => `export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }]${extra} };\n`;
+  writeFileSync(join(directory, "sans.config.ts"), source(""));
+  assert.equal((await loadConfig(join(directory, "sans.config.ts"))).yaml, null);
+  writeFileSync(join(directory, "avec.config.ts"), source(', declarations: "absent.yaml"'));
+  await assert.rejects(loadConfig(join(directory, "avec.config.ts")), /absent\.yaml/);
+  await assert.rejects(loadConfig(join(directory, "rien.config.ts")), /rien\.config\.ts/);
+});
+
+// What the brief states without a test of its own, and the decisions that complete it.
+const twoJourneys = (c: any) => { c.parcours.push({ id: "q", critique: false, etapes: [{ id: "a", run }] }); };
+const more: [string, (config: any) => void, RegExp][] = [
+  ["a typo in a journey", (c) => { c.parcours[0].etape = []; }, /^parcours\[0\]: unknown field "etape"/],
+  ["a typo in a step", (c) => { c.parcours[0].etapes[0].lance = run; }, /^parcours\[0\]\.etapes\[0\]: unknown field "lance"/],
+  ["a journey id that is not kebab-case", (c) => { c.parcours[0].id = "Consulter_Salaries"; }, /^parcours\[0\]\.id/],
+  ["the same journey twice", (c) => { twoJourneys(c); c.parcours[1].id = "p"; }, /^parcours\[1\]\.id.*twice/],
+  ["the same step twice in a later journey", (c) => { twoJourneys(c); c.parcours[1].etapes.push({ id: "a", run }); }, /^parcours\[1\]\.etapes\[1\]\.id.*twice/],
+  ["no critical journey", (c) => { c.parcours[0].critique = false; }, /^parcours: /],
+  ["a critique that is not a boolean", (c) => { c.parcours[0].critique = "oui"; }, /^parcours\[0\]\.critique/],
+  ["journeys that are not a list", (c) => { c.parcours = {}; }, /^parcours: /],
+  ["a journey that is not an object", (c) => { c.parcours[0] = "p"; }, /^parcours\[0\]: /],
+  ["a step that is not an object", (c) => { c.parcours[0].etapes[1] = run; }, /^parcours\[0\]\.etapes\[1\]: /],
+  ["a url that is not a string", (c) => { c.url = 8787; }, /^url/],
+  ["a missing url", (c) => { delete c.url; }, /^url/],
+  ["an iteration count that is not a number", (c) => { c.iterations = "3"; }, /^iterations/],
+  ["a canary that is not a string", (c) => { c.canaris = ["4821300977", 4821300977]; }, /^canaris\[1\]/],
+  ["canaries that are not a list", (c) => { c.canaris = "4821300977"; }, /^canaris/],
+  ["a canary of more than 30 combining marks", (c) => { c.canaris = ["4821300977", `secret-name${"́".repeat(31)}`]; }, /^canaris\[1\]: .*combining marks/],
+  ["a host in capitals", (c) => { c.hotes_controles = ["app.test", "App.Test"]; }, /^hotes_controles\[1\]/],
+  ["a host with a port", (c) => { c.hotes_controles = ["app.test:8080"]; }, /^hotes_controles\[0\]/],
+  ["a host with a path", (c) => { c.hotes_controles = ["app.test/salaries"]; }, /^hotes_controles\[0\]/],
+  ["an empty host", (c) => { c.hotes_controles = [""]; }, /^hotes_controles\[0\]/],
+  ["a host that is not a string", (c) => { c.hotes_controles = [8787]; }, /^hotes_controles\[0\]/],
+  ["hosts that are not a list", (c) => { c.hotes_controles = "app.test"; }, /^hotes_controles/],
+  ["declarations that are not a path", (c) => { c.declarations = 3; }, /^declarations/],
+  ["empty declarations", (c) => { c.declarations = ""; }, /^declarations/],
+];
+for (const [name, change, pattern] of more) test(`refuses: ${name}`, () => assert.throws(broken(change), (error: Error) => pattern.test(error.message)));
+test("refuses what is not an object", () => {
+  for (const nothing of [undefined, null, "audit", []]) assert.throws(() => defineAudit(nothing as unknown as AuditConfig), (error: Error) => /^expected an object/.test(error.message));
+});
+
+test("accepts what the rules allow", () => {
+  for (const change of [
+    (c: any) => { c.hotes_controles = ["127.0.0.1", "[::1]", "app.test"]; },
+    (c: any) => { c.iterations = 3; c.canaris = ["4821300977", `secret-name${"́".repeat(30)}`]; c.declarations = "audit/ecoconception.yaml"; },
+    (c: any) => { twoJourneys(c); },
+  ]) assert.doesNotThrow(broken(change));
+});
+
+test("a refusal says where and why, never what was written", () => {
+  const written: [string, (config: any, value: string) => void][] = [
+    ["ftp://marker-url.test", (c, value) => { c.url = value; }],
+    ["Marker_Journey", (c, value) => { c.parcours[0].id = value; }],
+    ["Marker_Step", (c, value) => { c.parcours[0].etapes[1].id = value; }],
+    ["https://marker-host.test/path", (c, value) => { c.hotes_controles = [value]; }],
+    ["marker", (c, value) => { c.canaris = [value]; }],
+  ];
+  for (const [value, put] of written) assert.throws(broken((c) => put(c, value)), (error: Error) => !error.message.includes(value) && !error.message.includes("marker"));
+});
+
+test("loadConfig refuses a file whose default export is not a valid description", async (t) => {
+  const directory = scratch(t);
+  writeFileSync(join(directory, "typo.config.ts"), 'export default { url: "https://app.test", parcours: [] };\n');
+  await assert.rejects(loadConfig(join(directory, "typo.config.ts")), (error: Error) => /^parcours: /.test(error.message));
+  writeFileSync(join(directory, "nothing.config.ts"), "export const config = {};\n");
+  await assert.rejects(loadConfig(join(directory, "nothing.config.ts")), (error: Error) => /^expected an object/.test(error.message));
+});
+test("loadConfig reads the declarations next to the configuration file, wherever it is run from", async (t) => {
+  const directory = scratch(t);
+  mkdirSync(join(directory, "audit"));
+  const source = (extra: string) => `export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }]${extra} };\n`;
+  writeFileSync(join(directory, "audit", "constat.config.ts"), source(', declarations: "../autre.yaml"'));
+  writeFileSync(join(directory, "autre.yaml"), "version: 1\n");
+  assert.equal((await loadConfig(join(directory, "audit", "constat.config.ts"))).yaml, "version: 1\n");
+  writeFileSync(join(directory, "audit", "ecoconception.yaml"), "version: 1\nreponses: []\n");
+  writeFileSync(join(directory, "audit", "defaut.config.ts"), source(""));
+  assert.equal((await loadConfig(join(directory, "audit", "defaut.config.ts"))).yaml, "version: 1\nreponses: []\n");
+});

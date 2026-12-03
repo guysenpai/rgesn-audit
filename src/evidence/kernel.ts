@@ -33,6 +33,15 @@ export type SetWriter = {
 
 // A shorter canary turns up by chance in a hexadecimal id or in a byte count, and would fail sound audits.
 const MIN_CANARY_LENGTH = 8;
+
+/** What is wrong with a canary, as a reason that follows its name ("canary 1 is shorter…"), or undefined. It never holds the canary. */
+export function canaryDefect(canary: string): string | undefined {
+  if ([...canary].length < MIN_CANARY_LENGTH) return `is shorter than ${MIN_CANARY_LENGTH} characters`;
+  // The search normalizes each canary whole: a run longer than real text holds would make it slow (masking.ts).
+  if (holdsLongMarkRun(canary)) return `holds a run of more than ${MAX_MARK_RUN} combining marks`;
+  return undefined;
+}
+
 const STATUSES: readonly Releve["statut"][] = ["ok", "echec", "ignore"];
 
 type Refuse = (field: string, reason: string) => Error;
@@ -139,9 +148,8 @@ function findLeak(read: (file: string) => string, canaries: readonly string[]): 
 export function openSet(options: KernelOptions): SetWriter {
   const canaries = options.canaries ?? [];
   canaries.forEach((canary, rank) => {
-    if ([...canary].length < MIN_CANARY_LENGTH) throw new Error(`canary ${rank} is shorter than ${MIN_CANARY_LENGTH} characters`);
-    // The search normalizes each canary whole: a run longer than real text holds would make it slow (masking.ts).
-    if (holdsLongMarkRun(canary)) throw new Error(`canary ${rank} holds a run of more than ${MAX_MARK_RUN} combining marks`);
+    const defect = canaryDefect(canary);
+    if (defect !== undefined) throw new Error(`canary ${rank} ${defect}`);
   });
   const now = options.now ?? (() => new Date());
   const tokenize = createTokenizer(options.tokenKey ?? randomBytes(32));
