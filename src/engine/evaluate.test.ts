@@ -40,17 +40,21 @@ test("indicators are integer fractions, the score in quarter points", () => {
 });
 test("a criterion that is na leaves the calculation; na on a criterion applicable to all is an error", () => {
   // Only a proposed na may be confirmed na (final wave, B2): the criteria confirmed na here have only measured requirements with nothing to judge.
-  const measured = (id: string): Mapping => ({ ...mapping, exigences: { ...mapping.exigences, [id]: [requirement(`${id}/stub`, { nature: "mesure", maille: "etape", checks: ["stub@1"] })] } });
+  const measured = (id: string, names: string[]): Mapping =>
+    ({ ...mapping, exigences: { ...mapping.exigences, [id]: names.map((name) => requirement(`${id}/${name}`, { nature: "mesure", maille: "etape", checks: ["stub@1"] })) } });
   const na = (s: ReturnType<typeof makeSet>, exigence: string, index: number, overrides: { mapping: Mapping }) => {
     const fingerprint = run(s, overrides).criteres[index]!.exigences.find((e) => e.exigence === exigence)!.empreinte_proposition;
     s.declaration("declaration.confirmation", { exigence, decision: "na", proposition: fingerprint }, "2027-01-01");
   };
+  // Two requirements, both confirmed na.
+  const twoNa = { mapping: measured("9.1", ["stub", "autre"]) };
   const s = makeSet(); s.relevesOk(); answer(s, "9.2/declare");
-  na(s, "9.1/stub", 0, { mapping: measured("9.1") });
-  assert.deepEqual(states(s, { mapping: measured("9.1") })[0], ["9.1", "evalue", "na", "declaration"]);
-  assert.deepEqual(run(s, { mapping: measured("9.1") }).indicateurs.score, { numerateur: 5, denominateur: 9 });
-  const t = makeSet(); t.relevesOk(); na(t, "9.2/stub", 1, { mapping: measured("9.2") });
-  assert.deepEqual(states(t, { mapping: measured("9.2") })[1], ["9.2", "erreur", null, null]);
+  na(s, "9.1/stub", 0, twoNa); na(s, "9.1/autre", 0, twoNa);
+  assert.deepEqual(run(s, twoNa).criteres[0]!.exigences.map((e) => [e.exigence, e.etat, e.verdict]), [["9.1/stub", "evalue", "na"], ["9.1/autre", "evalue", "na"]]);
+  assert.deepEqual(states(s, twoNa)[0], ["9.1", "evalue", "na", "declaration"]);
+  assert.deepEqual(run(s, twoNa).indicateurs.score, { numerateur: 5, denominateur: 9 });
+  const t = makeSet(); t.relevesOk(); na(t, "9.2/stub", 1, { mapping: measured("9.2", ["stub"]) });
+  assert.deepEqual(states(t, { mapping: measured("9.2", ["stub"]) })[1], ["9.2", "erreur", null, null]);
 });
 test("aggregates: counts per iteration, low median, instability", () => {
   const s = makeSet({ iterations: 3 }); s.relevesOk();
