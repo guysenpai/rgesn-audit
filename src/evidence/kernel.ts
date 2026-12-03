@@ -5,8 +5,8 @@ import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
 import { DATE, FILES, NAME, SCHEMA, vouchesFor } from "./records.ts";
-import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
-import { evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
+import type { Configuration, Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
+import { asHost, EVIDENCE_TYPES, evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
 import type { Placement } from "./types.ts";
 
 export type KernelOptions = { directory: string; canaries?: readonly string[]; now?: () => Date; tokenKey?: Buffer };
@@ -73,6 +73,26 @@ function checkScope(plan: Plan, scope: Releve["perimetre"]) {
   if (!journey.etapes.some((candidate) => candidate.id === scope.etape)) throw refuse("perimetre.etape", "not in the plan");
 }
 
+// A controlled host the checks cannot match judges nothing: each goes through the host class. The canaries are counted, never written.
+function checkConfiguration(configuration: Configuration, canaries: number): Configuration {
+  const hotes_controles = configuration.hotes_controles.map((value, index) => {
+    const host = asHost(value);
+    if (host === undefined) throw refuse(`configuration.hotes_controles[${index}]`, "not a host");
+    return host;
+  });
+  if (configuration.canaris !== canaries) throw refuse("configuration.canaris", "not the number of canaries given to the kernel");
+  return { hotes_controles, canaris: configuration.canaris };
+}
+
+// A collector is named at the version of its evidence types, which is what its relevés must carry. By index: a key the caller wrote is no name to echo.
+function checkCollectors(collecteurs: Context["collecteurs"]): Context["collecteurs"] {
+  Object.entries(collecteurs).forEach(([name, version], index) => {
+    const types = Object.values(EVIDENCE_TYPES).filter((type) => type.collecteur === name);
+    if (types.length === 0 || !types.every((type) => type.version === version)) throw refuse(`collecteurs[${index}]`, "not a collector at the version of its evidence types");
+  });
+  return { ...collecteurs };
+}
+
 // An evidence the engine cannot place in a cell would be in the set and judged nowhere: the placement of its type says which coordinates it needs.
 function checkCoord(plan: Plan, coord: Releve["coord"], placement: Placement) {
   if (placement === "declaration") {
@@ -127,7 +147,7 @@ export function openSet(options: KernelOptions): SetWriter {
   for (const file of [FILES.contextes, FILES.releves, FILES.preuves, FILES.preuves_internes]) writeFileSync(join(dir, file), "");
 
   let plan: Plan | undefined;
-  let contextId: Id | undefined;
+  let context: Context | undefined;
   let ended = false;
   const releves = new Map<string, Releve>(); // by collector, coord and scope
   const written = new Map<Id, Evidence>();
@@ -137,8 +157,8 @@ export function openSet(options: KernelOptions): SetWriter {
   };
   const started = (method: string) => {
     alive(method);
-    if (plan === undefined || contextId === undefined) throw new Error(`${method}: writePlan and writeContext must be called first`);
-    return { plan, contextId };
+    if (plan === undefined || context === undefined) throw new Error(`${method}: writePlan and writeContext must be called first`);
+    return { plan, context };
   };
   const abort = () => {
     ended = true; // first: a removal that fails must not leave the set usable
@@ -166,16 +186,16 @@ export function openSet(options: KernelOptions): SetWriter {
     writeContext(input) {
       alive("writeContext");
       if (plan === undefined) throw new Error("writeContext: writePlan must be called first");
-      if (contextId !== undefined) throw new Error("writeContext: already called");
+      if (context !== undefined) throw new Error("writeContext: already called");
       const sealed = withId<Omit<Context, "id">>({
         schema: SCHEMA, plan: plan.id, debut: input.debut, ancrage: { commit: input.ancrage.commit }, outil: input.outil,
-        collecteurs: { ...input.collecteurs },
+        collecteurs: checkCollectors(input.collecteurs),
         navigateur: input.navigateur === null ? null : { nom: input.navigateur.nom, version: input.navigateur.version },
         environnement: { plateforme: input.environnement.plateforme, arch: input.environnement.arch, node: input.environnement.node },
-        configuration: { hotes_controles: [...input.configuration.hotes_controles], canaris: input.configuration.canaris },
+        configuration: checkConfiguration(input.configuration, canaries.length),
       });
       appendFileSync(join(dir, FILES.contextes), line(sealed));
-      contextId = sealed.id;
+      context = sealed;
       return sealed.id;
     },
     emit(raw) {
@@ -195,7 +215,7 @@ export function openSet(options: KernelOptions): SetWriter {
       }
       // Built key by key: a key that the collector slipped into the envelope must not reach the disk.
       const evidence = withId<Omit<Evidence, "id">>({
-        schema: SCHEMA, type: raw.type, provenance: type.provenance, contexte: state.contextId,
+        schema: SCHEMA, type: raw.type, provenance: type.provenance, contexte: state.context.id,
         coord: { profil: raw.coord.profil, passe: raw.coord.passe, iteration: raw.coord.iteration, seq: raw.coord.seq },
         perimetre, methode: { collecteur: type.collecteur, version: type.version }, observe_le: now().toISOString(),
         ...(raw.validite && { validite: { expire_le: raw.validite.expire_le } }),
@@ -214,10 +234,13 @@ export function openSet(options: KernelOptions): SetWriter {
         if (!isCount(input[field])) throw refuse(field, "not a non-negative integer");
       }
       if (!STATUSES.includes(input.statut)) throw refuse("statut", "not ok, echec or ignore");
+      if (!Object.hasOwn(state.context.collecteurs, input.collecteur) || state.context.collecteurs[input.collecteur] !== input.version) {
+        throw refuse("version", "not the version of this collector in the context");
+      }
       checkScope(state.plan, input.perimetre);
       checkCoord(state.plan, input.coord, placementOfReleve(input.collecteur, input.perimetre.niveau));
       const releve = withId<Omit<Releve, "id">>({
-        schema: SCHEMA, contexte: state.contextId, collecteur: input.collecteur, version: input.version,
+        schema: SCHEMA, contexte: state.context.id, collecteur: input.collecteur, version: input.version,
         coord: { profil: input.coord.profil, passe: input.coord.passe, iteration: input.coord.iteration },
         perimetre: input.perimetre.niveau === "service" ? { niveau: "service" } : { niveau: "etape", parcours: input.perimetre.parcours, etape: input.perimetre.etape },
         statut: input.statut, preuves: input.preuves, ignorees: input.ignorees,
@@ -244,7 +267,7 @@ export function openSet(options: KernelOptions): SetWriter {
         }
       }
       const index: Index = {
-        schema: SCHEMA, plan: state.plan.id, contextes: [state.contextId],
+        schema: SCHEMA, plan: state.plan.id, contextes: [state.context.id],
         racines: { releves: rootOf([...releves.values()].map(({ id }) => id)), preuves: rootOf([...written.keys()]), preuves_internes: rootOf([]) },
       };
       const indexLine = line(index);

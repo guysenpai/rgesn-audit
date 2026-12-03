@@ -98,7 +98,8 @@ const tokenKey = Buffer.alloc(32, 1);
 const definition = "sha256:" + "0".repeat(64);
 const planInput: PlanInput = { profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 2,
   parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition }, { id: "b", definition }] }, { id: "q", critique: false, etapes: [{ id: "c", definition }] }] };
-const contextInput: ContextInput = { debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
+// The three collectors of the evidence types: a relevé is of a collector of the context (final wave, A3).
+const contextInput: ContextInput = { debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1, hote: 1, declaration: 1 }, navigateur: null,
   environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: 0 } };
 const releveInput: ReleveInput = { collecteur: "reseau", version: 1, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1 }, perimetre: step, statut: "ok", preuves: 0, ignorees: 0 };
 const fresh = (directory = tmp(), canaries?: string[]) => openSet({ directory, canaries, now, tokenKey });
@@ -260,18 +261,20 @@ test("a canary is reported with the file and the line where the final content ho
     assert.throws(() => set.close(), /set is closed or aborted/);
     return leak;
   };
+  const counted: ContextInput = { ...contextInput, configuration: { ...contextInput.configuration, canaris: 2 } }; // final wave, A3
   const plan = (id: string): PlanInput => ({ ...planInput, parcours: [{ id, critique: true, etapes: [{ id: "a", definition }] }] });
-  const through = (build: (set: SetWriter) => void) => (set: SetWriter) => { set.writePlan(planInput); set.writeContext(contextInput); build(set); };
+  const through = (build: (set: SetWriter) => void) => (set: SetWriter) => { set.writePlan(planInput); set.writeContext(counted); build(set); };
   const inUrl = leakOf(through((set) => { set.emit(requete("https://app.test/ok", 1)); set.emit(requete("https://app.test/x/camille-martin", 2)); }));
   assert.deepEqual([inUrl.canari, inUrl.fichier, inUrl.ligne, inUrl.message], [1, "preuves.jsonl", 2, "canary 1 found in preuves.jsonl line 2"]);
-  const inPlan = leakOf((set) => { set.writePlan(plan("camille-martin")); set.writeContext(contextInput); });
+  const inPlan = leakOf((set) => { set.writePlan(plan("camille-martin")); set.writeContext(counted); });
   assert.deepEqual([inPlan.canari, inPlan.fichier, inPlan.ligne], [1, "plan.json", 1]);
-  const inContext = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...contextInput, outil: "camille-MARTIN" }); });
+  const inContext = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...counted, outil: "camille-MARTIN" }); });
   assert.deepEqual([inContext.canari, inContext.fichier, inContext.ligne], [1, "contextes.jsonl", 1]);
-  const inBoth = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...contextInput, outil: "4821300977 and camille-martin" }); });
+  const inBoth = leakOf((set) => { set.writePlan(planInput); set.writeContext({ ...counted, outil: "4821300977 and camille-martin" }); });
   assert.deepEqual([inBoth.canari, inBoth.fichier, inBoth.ligne], [0, "contextes.jsonl", 1]); // the lowest rank of the line
-  const inReleve = leakOf(through((set) => { set.record(releveInput); set.record({ ...releveInput, collecteur: "camille-martin" }); }));
-  assert.deepEqual([inReleve.canari, inReleve.fichier, inReleve.ligne], [1, "releves.jsonl", 2]);
+  // A collector is one of the context (final wave, A3): the field of a relevé left free is ignorees, which the numeric canary fits.
+  const inReleve = leakOf(through((set) => { set.record(releveInput); set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: 2 }, ignorees: 4821300977 }); }));
+  assert.deepEqual([inReleve.canari, inReleve.fichier, inReleve.ligne], [0, "releves.jsonl", 2]);
 });
 test("closing a set whose id already exists keeps the existing directory and deletes the working one", () => {
   const directory = tmp();
@@ -316,7 +319,7 @@ test("a canary written escaped in JSON (quote, backslash) is found as well", () 
     const directory = tmp();
     const set = fresh(directory, canaries);
     set.writePlan(planInput);
-    set.writeContext({ ...contextInput, outil: `tool ${canaries[rank]}` });
+    set.writeContext({ ...contextInput, outil: `tool ${canaries[rank]}`, configuration: { ...contextInput.configuration, canaris: 2 } });
     assert.throws(() => set.close(), (error: unknown) => error instanceof CanaryLeak && error.canari === rank && error.fichier === "contextes.jsonl" && error.ligne === 1);
     assert.deepEqual(readdirSync(join(directory, "jeux")), []);
   }
@@ -433,9 +436,9 @@ test("a relevé for the same collector, coord and scope is written once; another
   const first = set.record(releveInput);
   assert.equal(set.record({ ...releveInput }), first);
   assert.throws(() => set.record({ ...releveInput, statut: "echec", preuves: 7 }), (error: Error) => /a relevé is already recorded for this collector, coord and scope/.test(error.message) && !/echec|7/.test(error.message));
-  assert.throws(() => set.record({ ...releveInput, version: 2 }), /already recorded/);
+  assert.throws(() => set.record({ ...releveInput, ignorees: 1 }), /already recorded/); // a version other than the context's is refused before (final wave, A3)
   assert.equal(lines(join(working(directory), "releves.jsonl")).length, 1);
-  set.record({ ...releveInput, collecteur: "autre" });
+  set.record({ ...releveInput, collecteur: "hote" }); // a collector of the context (final wave, A3)
   set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: 2 } });
   set.record({ ...releveInput, coord: { ...releveInput.coord, iteration: null }, perimetre: { niveau: "service" } }); // the service is outside the iterations (final wave, A1)
   assert.equal(readSet(set.close().directory).jeu.releves.length, 4);
@@ -587,10 +590,43 @@ test("a relevé of the service counts its collector's evidence of the same profi
 test("the counts are checked before the canary search", () => {
   const set = fresh(tmp(), ["camille-martin"]);
   set.writePlan(planInput);
-  set.writeContext(contextInput);
+  set.writeContext({ ...contextInput, configuration: { ...contextInput.configuration, canaris: 1 } });
   set.emit(requete("https://app.test/x/camille-martin"));
   set.record({ ...releveInput, preuves: 2 });
   assert.throws(() => set.close(), (error: unknown) => !(error instanceof CanaryLeak) && /counts 2 evidence, 1 written/.test(String(error)));
+});
+
+// Final wave, A3: the context is checked where it is written.
+test("controlled hosts go through the host class: stored lower-cased, refused by their index and never their value", () => {
+  const withHosts = (hotes_controles: string[]): ContextInput => ({ ...contextInput, configuration: { ...contextInput.configuration, hotes_controles } });
+  const set = fresh();
+  set.writePlan(planInput);
+  for (const [hosts, field] of [[["secret:443"], "[0]"], [["app.test", "secret host"], "[1]"], [["https://secret.test"], "[0]"]] as const) {
+    assert.throws(() => set.writeContext(withHosts([...hosts])), (error: Error) => error.message === `configuration.hotes_controles${field}: not a host`, hosts.join());
+  }
+  set.writeContext(withHosts(["APP.TEST", "127.0.0.1", "[::1]"]));
+  assert.deepEqual(readSet(set.close().directory).jeu.contextes[0]?.configuration.hotes_controles, ["app.test", "127.0.0.1", "[::1]"]);
+});
+test("the context counts the canaries given to the kernel, and names each collector at the version of its evidence types", () => {
+  const set = fresh(tmp(), ["4821300977"]);
+  set.writePlan(planInput);
+  assert.throws(() => set.writeContext({ ...contextInput, configuration: { ...contextInput.configuration, canaris: 0 } }), { message: "configuration.canaris: not the number of canaries given to the kernel" });
+  const wrong: Record<string, number>[] = [{ reseau: 2 }, { reseau: 1, secret: 1 }, { hote: 0 }];
+  for (const collecteurs of wrong) {
+    assert.throws(() => set.writeContext({ ...contextInput, collecteurs, configuration: { ...contextInput.configuration, canaris: 1 } }),
+      (error: Error) => /^collecteurs\[\d\]: not a collector at the version of its evidence types$/.test(error.message), JSON.stringify(collecteurs));
+  }
+  set.writeContext({ ...contextInput, configuration: { ...contextInput.configuration, canaris: 1 } });
+  assert.equal(readSet(set.close().directory).jeu.contextes[0]?.configuration.canaris, 1);
+});
+test("a relevé is of a collector of the context, at the context's version", () => {
+  const { set } = open();
+  set.record({ ...releveInput });
+  assert.throws(() => set.record({ ...releveInput, version: 2, perimetre: { ...step, etape: "b" } }), { message: "version: not the version of this collector in the context" });
+  const reseauOnly = fresh();
+  reseauOnly.writePlan(planInput);
+  reseauOnly.writeContext({ ...contextInput, collecteurs: { reseau: 1 } });
+  assert.throws(() => reseauOnly.record({ ...releveInput, collecteur: "hote", coord: { ...releveInput.coord, iteration: null }, perimetre: service }), { message: "version: not the version of this collector in the context" });
 });
 
 test("an unknown evidence type is ignored with a warning", () => {

@@ -116,13 +116,16 @@ const IPV6_LITERAL = /^\[[0-9a-f:.]+\]$/;
 
 const isHeaders = (value: unknown): value is Record<string, string> => isPlainObject(value) && Object.values(value).every((header) => typeof header === "string");
 
+/** The host class: a host as it is stored (lower-cased), or undefined when the value is not a host. */
+export const asHost = (value: unknown): string | undefined => {
+  const lowered = typeof value === "string" ? value.toLowerCase() : "";
+  return HOSTNAME.test(lowered) || IPV6_LITERAL.test(lowered) ? lowered : undefined;
+};
+
 // Each class returns the value to store, or undefined when the value is outside the class (no stored value is undefined).
 const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, field: FieldSpec) => unknown> = {
   enum: (value, { valeurs, motif }) => (typeof value === "string" && (valeurs?.includes(value) || motif?.test(value)) ? value : undefined),
-  hote: (value) => {
-    const lowered = typeof value === "string" ? value.toLowerCase() : "";
-    return HOSTNAME.test(lowered) || IPV6_LITERAL.test(lowered) ? lowered : undefined;
-  },
+  hote: asHost,
   entetes: (value) => (isHeaders(value) ? maskHeaders(value) : undefined),
   texte_libre: (value) => (typeof value === "string" ? value : undefined),
   entier: (value) => (Number.isSafeInteger(value) ? value : undefined),
