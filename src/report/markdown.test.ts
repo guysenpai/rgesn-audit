@@ -170,6 +170,18 @@ test("identical contradiction bullets of a requirement are printed once, in the 
   ]);
 });
 
+test("a requirement that is not evaluated has no reading of Constat, since it has no verdict to read", () => {
+  const section = requirementSection(render(makeSet()).text, "6.3/compression-texte");
+  assert.equal(section, ["#### 6.3/compression-texte : non évalué", "", `> ${citationOf("6.3/compression-texte")}`, ""].join("\n"));
+});
+test("the bullets of a requirement come in this order: findings, contradictions, readings of Constat", () => {
+  const s = makeSet(); s.relevesOk();
+  s.requete(A, { url: "https://app.test/r0", type_mime: "application/json", encodage: null, type_ressource: "Fetch" }); hostsOf(s, ["app.test"]);
+  s.declaration("declaration.reponse", { exigence: "6.3/compression-texte" }, "2027-01-01"); // conforme, against the measure
+  const told = requirementSection(render(s).text, "6.3/compression-texte").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.split(" : ")[0]);
+  assert.deepEqual(told, ["- Parcours `p`, étape `a`, profil `chromium-froid`", "- Contradiction", "- Lecture de Constat"]);
+});
+
 test("the bullets follow the plan, steps then iterations, not the order of the hashes", () => {
   const s = makeSet({ iterations: 2, parcours: [{ id: "q", critique: true, etapes: ["b", "a"] }, { id: "p", critique: false, etapes: ["c"] }] }); s.relevesOk();
   for (const [parcours, etape, iterations] of [["p", "c", [1]], ["q", "a", [1, 2]], ["q", "b", [1, 2]]] as const) for (const iteration of iterations) s.requete({ parcours, etape, iteration }, { url: "http://app.test/x" });
