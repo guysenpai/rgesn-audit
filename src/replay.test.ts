@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDeclarations } from "./declaration/yaml.ts";
-import { canonicalize, contentId, rootOf } from "./evidence/canonical.ts";
+import { canonicalize } from "./evidence/canonical.ts";
 import { openSet } from "./evidence/kernel.ts";
 import { readSet } from "./evidence/store.ts";
 import { loadMapping, loadReferential } from "./referential/load.ts";
 import { renderReport } from "./report/markdown.ts";
+import { writeSetByHand } from "./testing/hand-written-set.ts";
 import { main } from "./cli.ts";
 import { replay } from "./replay.ts";
 
@@ -120,23 +121,6 @@ async function run(argv: string[]) {
   try { return { code: await main(argv), out, err }; } finally { console.log = log; console.error = error; }
 }
 
-// A closed set with no plan, no relevé and records of types this version does not know: only the warnings of readSet.
-function writeUnknownTypes(): string {
-  const directory = inTmp();
-  const sealed = <T extends object>(record: T) => ({ ...record, id: contentId(record) });
-  const plan = sealed({ schema: "evidence/v1", profils: [], parcours: [], iterations: 1 });
-  const context = sealed({ schema: "evidence/v1", plan: plan.id, debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: {}, navigateur: null,
-    environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: [], canaris: 0 } });
-  const preuves = ["x.y", "x.y", "z.z"].map((type, seq) => sealed({ schema: "evidence/v1", type, provenance: "mesure", contexte: context.id, coord: { profil: null, passe: null, iteration: null, seq },
-    perimetre: { niveau: "service" }, methode: { collecteur: "x", version: 1 }, observe_le: "2026-12-02T10:00:00.000Z", diffusion: "exportable", charge: {} }));
-  const index = { schema: "evidence/v1", plan: plan.id, contextes: [context.id], racines: { releves: rootOf([]), preuves: rootOf(preuves.map((evidence) => evidence.id)), preuves_internes: rootOf([]) } };
-  const jsonl = (records: object[]) => records.map((record) => canonicalize(record) + "\n").join("");
-  for (const [file, records] of [["plan.json", [plan]], ["contextes.jsonl", [context]], ["releves.jsonl", []], ["preuves.jsonl", preuves], ["preuves.interne.jsonl", []], ["index.json", [index]]] as const) {
-    writeFileSync(join(directory, file), jsonl([...records]));
-  }
-  return directory;
-}
-
 test("the two files are named by the evaluation id and hold the canonical evaluation and the report", () => {
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
@@ -177,7 +161,7 @@ test("the tool is the version of package.json, and the date is the day the set b
 });
 test("the warnings of the set are returned, and the command prints them first", async () => {
   const sortie = inTmp();
-  const jeu = writeUnknownTypes();
+  const jeu = writeSetByHand(inTmp(), ["x.y", "x.y", "z.z"]);
   const warnings = ['unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 record ignored'];
   assert.deepEqual(replay({ jeu, sortie }).avertissements, warnings);
   const { code, out } = await run(["rejouer", "--jeu", jeu, "--sortie", sortie]);

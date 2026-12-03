@@ -9,6 +9,7 @@ import { CanaryLeak, openSet } from "./kernel.ts";
 import type { SetWriter } from "./kernel.ts";
 import type { RawEvidence } from "./records.ts";
 import { readSet } from "./store.ts";
+import { writeSetByHand } from "../testing/hand-written-set.ts";
 
 const made: string[] = [];
 const tmp = () => {
@@ -481,31 +482,13 @@ test("a set is ended even when abort cannot delete its directory", { skip: proce
   assert.throws(() => set.emit(requete("https://app.test/")), /set is closed or aborted/);
 });
 
-function writeByHand(types: string[]) {
-  const directory = tmp();
-  const sealed = <T extends object>(record: T) => ({ ...record, id: contentId(record) });
-  const plan = sealed({ schema: "evidence/v1", profils: [], parcours: [], iterations: 1 });
-  const context = sealed({ schema: "evidence/v1", plan: plan.id, debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: {}, navigateur: null,
-    environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: [], canaris: 0 } });
-  const preuves = types.map((type, seq) => sealed({ schema: "evidence/v1", type, provenance: "mesure", contexte: context.id, coord: { profil: null, passe: null, iteration: null, seq },
-    perimetre: { niveau: "service" }, methode: { collecteur: "x", version: 1 }, observe_le: "2026-12-02T10:00:00.000Z", diffusion: "exportable", charge: {} }));
-  const index = { schema: "evidence/v1", plan: plan.id, contextes: [context.id], racines: { releves: rootOf([]), preuves: rootOf(preuves.map((evidence) => evidence.id)), preuves_internes: rootOf([]) } };
-  const jsonl = (records: object[]) => records.map((record) => canonicalize(record) + "\n").join("");
-  writeFileSync(join(directory, "plan.json"), jsonl([plan]));
-  writeFileSync(join(directory, "contextes.jsonl"), jsonl([context]));
-  writeFileSync(join(directory, "releves.jsonl"), "");
-  writeFileSync(join(directory, "preuves.jsonl"), jsonl(preuves));
-  writeFileSync(join(directory, "preuves.interne.jsonl"), "");
-  writeFileSync(join(directory, "index.json"), jsonl([index]));
-  return directory;
-}
 test("an unknown evidence type is ignored with a warning", () => {
-  const { jeu, avertissements } = readSet(writeByHand(["x.y", "x.y"]));
+  const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["x.y", "x.y"]));
   assert.equal(jeu.preuves.length, 0);
   assert.deepEqual(avertissements, ['unknown evidence type "x.y": 2 records ignored']);
 });
 test("unknown evidence types are warned about in the order of their names, and known ones are kept", () => {
-  const { jeu, avertissements } = readSet(writeByHand(["z.z", "hote.dns", "x.y", "toString", "x.y"]));
+  const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["z.z", "hote.dns", "x.y", "toString", "x.y"]));
   assert.deepEqual(jeu.preuves.map((evidence) => evidence.type), ["hote.dns"]);
   assert.deepEqual(avertissements, ['unknown evidence type "toString": 1 record ignored', 'unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 record ignored']);
 });
