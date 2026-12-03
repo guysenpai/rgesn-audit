@@ -289,7 +289,7 @@ test("the spellings that the rewrites lost are found again", () => {
 
 // Part 2, Task 0, follow-up: normalizing reorders a run of combining marks in a time that grows with the square of its length.
 // Two marks of different classes (acute 230, dot below 220), so that every pair is reordered: a run of one mark alone is fast.
-const MARK_PAIR = "̣́";
+const MARK_PAIR = "\u0301\u0323";
 test("a canary written plainly among 200,000 combining marks is found without the test timing out", { timeout: 2_000 }, async () => {
   const run = MARK_PAIR.repeat(50_000); // 100,000 marks on each side
   assert.deepEqual(findCanaries(`${run}camille.martin@temoin.test${run}`, ["camille.martin@temoin.test", "4821300977"]), [0]);
@@ -301,8 +301,8 @@ test("the same with the marks percent-encoded", { timeout: 2_000 }, async () => 
   await setTimeout(0);
 });
 test("a text with a run of 30 combining marks is still normalized; with 31 it is searched as written only", () => {
-  const composed = "Zoé-Martin", decomposed = "Zoé-Martin";
-  const after = (marks: number, canary: string) => `x${"́".repeat(marks)} ?n=${canary}`;
+  const composed = "Zo\u00e9-Martin", decomposed = "Zoe\u0301-Martin";
+  const after = (marks: number, canary: string) => `x${"\u0301".repeat(marks)} ?n=${canary}`;
   // 30 marks: a canary is found in the text whatever the normal form of either.
   assert.deepEqual(findCanaries(after(30, decomposed), [composed]), [0]);
   assert.deepEqual(findCanaries(after(30, composed), [decomposed]), [0]);
