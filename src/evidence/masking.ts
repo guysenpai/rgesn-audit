@@ -96,9 +96,30 @@ function decodeRepeatedly(text: string): string {
 
 // As written too: a combining mark after a canary composes with its last letter, or reorders, in either normal form.
 const NORMAL_FORMS = ["NFC", "NFD"] as const;
+
 // Normalizing reorders a run of combining marks in a time that grows with the square of its length. No real text, and no canary,
-// holds a run of more than 30 (the Stream-Safe Text Format of UAX #15): a form that does is searched as written only.
-const LONG_MARK_RUN = /\p{M}{31,}/u;
+// holds a run of more than 30 (the Stream-Safe Text Format of UAX #15): a longer run is left as written, the text around it is normalized.
+// A run is matched from its first mark only, so that it is read once whatever its length, and its end is found without a quantifier.
+const MAX_MARK_RUN = 30;
+const LONG_RUN_START = new RegExp(`(?<!\\p{M})\\p{M}{${MAX_MARK_RUN + 1}}`, "gu");
+const NOT_A_MARK = /\P{M}/gu;
+// No combining mark is below U+0300: a text without such a character, the usual line, is not scanned (the scan costs more than the rest).
+const MAY_HOLD_A_MARK = /[^\x00-\u02ff]/;
+
+// The text cut at its runs of more than 30 marks: each piece between them, followed by the run after it ("" after the last piece).
+function cutAtLongRuns(text: string): [piece: string, run: string][] {
+  if (!MAY_HOLD_A_MARK.test(text)) return [[text, ""]];
+  const cut: [string, string][] = [];
+  let from = 0;
+  for (const { index } of text.matchAll(LONG_RUN_START)) {
+    NOT_A_MARK.lastIndex = index;
+    const end = NOT_A_MARK.exec(text)?.index ?? text.length;
+    cut.push([text.slice(from, index), text.slice(index, end)]);
+    from = end;
+  }
+  cut.push([text.slice(from), ""]);
+  return cut;
+}
 
 // null when the text has no UTF-8 form (a lone surrogate).
 function encode(text: string): string | null {
@@ -119,8 +140,8 @@ function encode(text: string): string | null {
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
   const decoded = [decodeRuns(text, asWritten), decodeRuns(text, latin1), decodeRepeatedly(text)];
   const forms = [text, ...decoded.flatMap((form) => [form, form.replaceAll("+", " ")])].map((form) => form.toLowerCase());
-  const normalizable = forms.filter((form) => !LONG_MARK_RUN.test(form));
-  const haystacks = [forms, ...NORMAL_FORMS.map((normal) => normalizable.map((form) => form.normalize(normal)))];
+  const cuts = forms.map(cutAtLongRuns);
+  const haystacks = [forms, ...NORMAL_FORMS.map((normal) => cuts.map((cut) => cut.map(([piece, run]) => piece.normalize(normal) + run).join("")))];
   return canaries.flatMap((canary, index) => {
     const needle = canary.toLowerCase();
     const needles = [needle, ...NORMAL_FORMS.map((normal) => needle.normalize(normal))];

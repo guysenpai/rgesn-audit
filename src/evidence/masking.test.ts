@@ -300,13 +300,24 @@ test("the same with the marks percent-encoded", { timeout: 2_000 }, async () => 
   assert.deepEqual(findCanaries(`${run}camille.martin@temoin.test${run}`, ["camille.martin@temoin.test", "4821300977"]), [0]);
   await setTimeout(0);
 });
-test("a text with a run of 30 combining marks is still normalized; with 31 it is searched as written only", () => {
+test("a run of more than 30 combining marks is left as written; the text around it is still normalized", () => {
+  // After Zoe, an acute (class 230) then a dot below (class 220): normalizing puts the dot below first, next to the e.
+  const marks = (count: number) => "\u0301\u0323" + "\u0301".repeat(count - 2);
+  const withDot = "Martin-Zo\u1eb9", withAcute = "Martin-Zoe\u0301";
+  // A run of 30 is normalized with the rest: the dot below reaches the e; the acute next to the e as written is found too.
+  assert.deepEqual(findCanaries(`?n=Martin-Zoe${marks(30)}`, [withDot, withAcute]), [0, 1]);
+  // A run of 31 is left as written: the e keeps the acute next to it, and the dot below never reaches it.
+  assert.deepEqual(findCanaries(`?n=Martin-Zoe${marks(31)}`, [withDot, withAcute]), [1]);
+  // What stands next to the run is still normalized: a canary in the other normal form, before or after the run, is found.
   const composed = "Zo\u00e9-Martin", decomposed = "Zoe\u0301-Martin";
-  const after = (marks: number, canary: string) => `x${"\u0301".repeat(marks)} ?n=${canary}`;
-  // 30 marks: a canary is found in the text whatever the normal form of either.
-  assert.deepEqual(findCanaries(after(30, decomposed), [composed]), [0]);
-  assert.deepEqual(findCanaries(after(30, composed), [decomposed]), [0]);
-  // 31 marks: the text is not normalized. A canary is found in the normal form the text writes it in, not in the other one.
-  assert.deepEqual(findCanaries(after(31, decomposed), [composed, decomposed]), [1]);
-  assert.deepEqual(findCanaries(after(31, composed), [composed, decomposed]), [0]);
+  assert.deepEqual(findCanaries(`?n=${composed}&x=${"\u0301".repeat(31)}`, [decomposed]), [0]);
+  assert.deepEqual(findCanaries(`x${"\u0301".repeat(31)} ?n=${decomposed}`, [composed]), [0]);
+});
+test("a run of more than 30 marks elsewhere in a line does not stop the normalization of a canary", () => {
+  // The review's line: a path segment the masking keeps, and a whitelisted header that holds 31 marks.
+  const line = JSON.stringify({ url: "https://app.test/profil/Zoe%CC%81-Martin/", entetes: { "content-type": `text/html; x=${"\u0301".repeat(31)}` } });
+  assert.deepEqual(findCanaries(line, ["Zo\u00e9-Martin"]), [0]);
+});
+test("a run of 4,000,000 combining marks is searched without throwing", () => {
+  assert.deepEqual(findCanaries(`camille.martin@temoin.test${MARK_PAIR.repeat(2_000_000)}`, ["camille.martin@temoin.test", "4821300977"]), [0]);
 });
