@@ -8,6 +8,7 @@
   },
   "scripts": {
     "constat": "node src/constat.ts",
+    "witness": "node witness/start.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
     "extract:referential": "node scripts/referential/extract.ts",
