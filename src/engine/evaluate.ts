@@ -16,17 +16,22 @@ type Standing = (typeof RANK)[number];
 
 // Criteria
 
-function standingOf({ exigence, etat, verdict }: RequirementResult): Standing {
-  if (etat !== "evalue") return etat;
+/** What a criterion reads of a requirement: its standing, and its provenance when it is evalue. */
+type Judged = { standing: Standing; provenance: Provenance | null };
+
+// An evaluated requirement always has a verdict and a provenance: one without is an engine bug, not something to judge.
+function judgedOf({ exigence, etat, verdict, provenance }: RequirementResult): Judged {
+  if (etat !== "evalue") return { standing: etat, provenance: null };
   if (verdict === null) throw new Error(`${exigence}: evalue without a verdict`);
-  return verdict;
+  if (provenance === null) throw new Error(`${exigence}: evalue without a provenance`);
+  return { standing: verdict, provenance };
 }
 
 // ADR-001 D4 rule 6: for non_conforme, what establishes it, the first in the mapping's order; for conforme and na, the weakest.
-function provenanceOf(standing: Standing, exigences: readonly RequirementResult[]): Provenance | null {
-  if (standing === "non_conforme") return exigences.find(({ verdict }) => verdict === "non_conforme")?.provenance ?? null;
-  // Every requirement of a conforme or na criterion is evalue, so each has a provenance.
-  if (standing === "conforme" || standing === "na") return weakestOf(exigences.flatMap(({ provenance }) => provenance ?? []));
+// The fallbacks only satisfy the types: such a criterion's requirements are evalue, and judgedOf has checked their provenance.
+function provenanceOf(standing: Standing, judged: readonly Judged[]): Provenance | null {
+  if (standing === "non_conforme") return judged.find((requirement) => requirement.standing === "non_conforme")?.provenance ?? null;
+  if (standing === "conforme" || standing === "na") return weakestOf(judged.flatMap(({ provenance }) => provenance ?? []));
   return null;
 }
 
@@ -38,14 +43,15 @@ function proposedVerdict(exigences: readonly RequirementResult[]): Verdict {
 }
 
 function criterionOf(criterion: Criterion, exigences: RequirementResult[]): CriterionResult {
+  const judged = exigences.map(judgedOf);
   // Without a requirement (not yet split), nothing is judged: non_evalue, never na.
-  const worst = exigences.map(standingOf).reduce<Standing>((a, b) => (RANK.indexOf(a) >= RANK.indexOf(b) ? a : b), exigences.length === 0 ? "non_evalue" : "na");
+  const worst = judged.map(({ standing }) => standing).reduce<Standing>((a, b) => (RANK.indexOf(a) >= RANK.indexOf(b) ? a : b), judged.length === 0 ? "non_evalue" : "na");
   const standing = worst === "na" && criterion.applicable_a_tous ? "erreur" : worst; // ADR-000 D4: na is refused for these
   const evaluated = standing === "na" || standing === "conforme" || standing === "non_conforme";
   return {
     id: criterion.id, etat: evaluated ? "evalue" : standing, verdict: evaluated ? standing : null,
     verdict_propose: standing === "a_confirmer" ? proposedVerdict(exigences) : null,
-    provenance: provenanceOf(standing, exigences), exigences,
+    provenance: provenanceOf(standing, judged), exigences,
   };
 }
 
