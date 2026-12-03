@@ -68,12 +68,31 @@ export function maskHeaders(raw: Record<string, string>): Record<string, string>
   return Object.fromEntries(Object.entries(raw).map(([name, value]) => [name.toLowerCase(), value] as const).filter(([name]) => HEADER_WHITELIST.includes(name)));
 }
 
-// Each run of %XX is decoded as UTF-8 when valid and left as written otherwise: never throws, whatever the text.
-const decodeLeniently = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? run);
+// Each run of %XX is decoded as UTF-8 when valid, and otherwise byte by byte as Latin-1: never throws, whatever the text.
+// A chain %2525…41 is one escape encoded once per 25: it is collapsed to %41 first, or each round would peel one 25 off a long chain.
+const latin1 = (run: string) => run.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+const decodeOnce = (text: string) => text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%").replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? latin1(run));
 
-/** Indexes of the canaries that appear in the text, in any case, as written, percent-decoded, or percent-decoded with + read as a space. */
+// Decoded until it stops changing: a canary encoded twice is found. A round that changes the text shortens it, so the loop ends;
+// with the chains collapsed, a new escape left for the next round costs three characters per character, so the rounds are few.
+function decodeFully(text: string): string {
+  let current = text;
+  for (let next = decodeOnce(current); next !== current; next = decodeOnce(current)) current = next;
+  return current;
+}
+
+const NORMAL_FORMS = ["NFC", "NFD"] as const;
+
+/**
+ * Indexes of the canaries that appear in the text, in any case and either Unicode normal form: as written, percent-decoded until
+ * it stops changing, or so decoded with + read as a space.
+ */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
-  const decoded = decodeLeniently(text);
-  const haystacks = [text, decoded, decoded.replaceAll("+", " ")].map((form) => form.toLowerCase());
-  return canaries.flatMap((canary, index) => (haystacks.some((haystack) => haystack.includes(canary.toLowerCase())) ? [index] : []));
+  const decoded = decodeFully(text);
+  const forms = [text, decoded, decoded.replaceAll("+", " ")].map((form) => form.toLowerCase());
+  const haystacks = NORMAL_FORMS.map((normal) => forms.map((form) => form.normalize(normal)));
+  return canaries.flatMap((canary, index) => {
+    const needle = canary.toLowerCase();
+    return NORMAL_FORMS.some((normal, rank) => haystacks[rank]!.some((haystack) => haystack.includes(needle.normalize(normal)))) ? [index] : [];
+  });
 }

@@ -113,3 +113,33 @@ test("a malformed percent sequence in the text neither throws nor hides a real h
 test("a canary with a lone surrogate is not found and does not throw", () => {
   assert.deepEqual(findCanaries("abc", ["\ud800", "abc"]), [1]);
 });
+
+// Final wave, A8.
+test("a percent run that is not UTF-8 is read byte by byte, as Latin-1", () => {
+  assert.deepEqual(findCanaries("?n=Zo%E9-Martin", ["Zoé-Martin", "Jean-Dupont"]), [0]);
+  assert.deepEqual(findCanaries("?a=%E0%A4&n=O%27Brien", ["O'Brien"]), [0]); // a truncated sequence next to a real hit
+});
+test("a canary encoded twice or more is found", () => {
+  assert.deepEqual(findCanaries("?e=camille.martin%2540temoin.test", ["camille.martin@temoin.test"]), [0]);
+  let encoded = "camille.martin@temoin.test";
+  for (let pass = 0; pass < 20; pass++) encoded = encodeURIComponent(encoded);
+  assert.deepEqual(findCanaries(`?e=${encoded}`, ["camille.martin@temoin.test"]), [0]);
+  assert.deepEqual(findCanaries("?n=Camille%252BMartin", ["Camille Martin"]), [0]); // + read as a space once decoded
+});
+test("a canary is found whatever the Unicode normalization of the text or of the canary", () => {
+  const composed = "Zo\u00e9-Martin", decomposed = "Zoe\u0301-Martin";
+  assert.deepEqual(findCanaries(`?n=${decomposed}`, [composed]), [0]);
+  assert.deepEqual(findCanaries(`?n=${composed}`, [decomposed]), [0]);
+  assert.deepEqual(findCanaries("?n=Zoe%CC%81-Martin", [composed]), [0]);
+});
+test("the search never throws and ends, whatever the text", () => {
+  for (const text of ["%", "%%%", "%25%", "%E0%A4%A", "%25E9", "a\ud800b%ED%A0%80", "%".repeat(10_000), "%25".repeat(10_000)]) {
+    assert.doesNotThrow(() => findCanaries(text, ["Zoé-Martin", "\ud800"]), JSON.stringify(text.slice(0, 20)));
+  }
+  // A long chain encoded once per 25, plain or with its digits encoded too: decoded at once, not one 25 per round.
+  for (const chain of ["%" + "25".repeat(50_000) + "41zz", "%25" + "%32%35".repeat(20_000) + "%34%31zz"]) {
+    const start = performance.now();
+    assert.deepEqual(findCanaries(chain, ["Azz"]), [0]);
+    assert.ok(performance.now() - start < 500, "took 500 ms or more");
+  }
+});
