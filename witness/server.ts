@@ -49,7 +49,7 @@ export async function startWitness(port = 0): Promise<{ url: string; close(): Pr
   const address = server.address();
   ok(address && typeof address === "object");
   return {
-    url: `http://127.0.0.1:${address.port}`,
+    url: `http://${address.address}:${address.port}`, // the address the server is bound to, not the one it was asked for
     close() {
       server.closeAllConnections(); // the route that never answers keeps its connection open
       return new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
