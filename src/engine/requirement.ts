@@ -36,10 +36,8 @@ const uniqueMotifs = (motifs: readonly Motif[]) => [...new Map(motifs.map((motif
 // Cells
 
 export function cellsOf(requirement: Requirement, plan: Plan): Cell[] {
-  if (requirement.maille === "service") {
-    if (requirement.checks.length > 0) throw new Error(`${requirement.id}: a requirement of maille service cannot cite a check (${requirement.checks.join(", ")})`);
-    return [{ profil: null, parcours: null, etape: null, critique: true }];
-  }
+  // The mapping's reader refuses a requirement of maille service that cites a check (T15).
+  if (requirement.maille === "service") return [{ profil: null, parcours: null, etape: null, critique: true }];
   // A required profile missing from the plan still has its cells: they stay without finding.
   return (requirement.profils ?? [REFERENCE_PROFILE]).flatMap((profil) => plan.parcours.flatMap((journey) =>
     journey.etapes.map((etape) => ({ profil, parcours: journey.id, etape: etape.id, critique: journey.critique }))));

@@ -20,7 +20,6 @@ test("cells: one per step and required profile, critical like their journey", ()
     { profil: "chromium-froid", parcours: "p", etape: "b", critique: true },
     { profil: "chromium-froid", parcours: "q", etape: "c", critique: false }]);
   assert.deepEqual(cellsOf(requirement("9.2/d", { maille: "service" }), plan), [{ profil: null, parcours: null, etape: null, critique: true }]);
-  assert.throws(() => cellsOf(requirement("9.2/d", { maille: "service", checks: ["stub@1"] }), plan), /service.*check/);
 });
 test("every critical cell conforme: evalue, conforme, mesure", () => {
   const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B);
