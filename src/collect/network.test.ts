@@ -160,7 +160,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     await page.evaluate(() => { void fetch("/api/attente"); });
     await page.close();
     const started = Date.now();
-    assert.deepEqual((await recorder.stopStep()).requetes, []);
+    assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 1 });
     assert.ok(Date.now() - started < 1000);
     await context.close();
   });
