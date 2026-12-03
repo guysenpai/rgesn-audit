@@ -4,7 +4,7 @@ import type { Check } from "./registry.ts";
 import { makeSet } from "../testing/sets.ts";
 import { cacheNouvelAcces } from "./cache-nouvel-acces.ts";
 import { compressionTexte } from "./compression-texte.ts";
-import { hostOf, isControlled, isText, originOf } from "./network.ts";
+import { hostOf, isControlled, isText, originOf, requestOf, resourceOf } from "./network.ts";
 
 const cell = { profil: "chromium-froid", parcours: "p", etape: "a", critique: true };
 const configuration = { hotes_controles: ["app.test"], canaris: 0 };
@@ -69,6 +69,27 @@ test("an outcome cites the requests it judged, with motifs the check declares", 
     assert.deepEqual(outcome.preuves, judged.map((index) => preuves[index]!.id));
     assert.deepEqual(outcome.motifs.filter(({ code }) => !check.motifs.includes(code)), []);
     assert.equal(outcome.motifs.length, 1);
+  }
+});
+
+test("isText: the types the rule names, one by one", () => {
+  const texts = ["text/css", "application/javascript", "application/x-javascript", "application/json", "application/xml", "image/svg+xml", "application/atom+xml", "application/hal+json"];
+  assert.deepEqual(texts.map(isText), texts.map(() => true));
+  const others = ["application/octet-stream", "application/pdf", "application/javascriptx", "image/jpeg", "video/mp4", "text/"];
+  assert.deepEqual(others.map(isText), others.map(() => false));
+});
+
+const requestEvidence = (charge: Record<string, unknown> = {}) => makeSet().requete({ parcours: "p", etape: "a" }, charge);
+test("resourceOf names the resource of a request and refuses evidence that has none", () => {
+  assert.equal(resourceOf(requestEvidence({ url: "https://app.test/r0" })), "GET https://app.test/r0");
+  const host = makeSet().hote("hote.dns", { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 });
+  assert.throws(() => resourceOf(host), /not an evidence of niveau ressource/);
+});
+test("requestOf reads the fields with their types and refuses a field of the wrong type", () => {
+  assert.deepEqual(requestOf(requestEvidence({ type_mime: null, encodage: null })),
+    { url: "https://app.test/x", type_ressource: "Script", type_mime: null, encodage: null, origine: "reseau", octets_decodes: 300 });
+  for (const bad of [{ url: 1 }, { type_ressource: 1 }, { type_mime: 1 }, { encodage: 1 }, { origine: 1 }, { octets_decodes: "300" }]) {
+    assert.throws(() => requestOf(requestEvidence(bad)), /not a reseau\.requete charge/, JSON.stringify(bad));
   }
 });
 
