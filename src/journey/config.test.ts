@@ -141,3 +141,9 @@ test("loadConfig reads the declarations next to the configuration file, wherever
   writeFileSync(join(directory, "audit", "defaut.config.ts"), source(""));
   assert.equal((await loadConfig(join(directory, "audit", "defaut.config.ts"))).yaml, "version: 1\nreponses: []\n");
 });
+test("loadConfig names the declarations file it cannot read", async (t) => {
+  const directory = scratch(t);
+  mkdirSync(join(directory, "sub"));
+  writeFileSync(join(directory, "dossier.config.ts"), 'export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }], declarations: "sub" };\n');
+  await assert.rejects(loadConfig(join(directory, "dossier.config.ts")), (error: Error) => error.message === `declarations: cannot read ${join(directory, "sub")} (EISDIR)`);
+});

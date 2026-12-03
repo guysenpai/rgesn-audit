@@ -94,13 +94,14 @@ export function defineAudit(config: AuditConfig): AuditConfig {
   return config;
 }
 
-// A missing file is an answer (null); any other failure to read it is not.
+// A missing file is an answer (null); any other failure to read it is not, and names the file.
 function readIfPresent(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
+    const code = error instanceof Error && "code" in error ? String(error.code) : "unknown error";
+    if (code === "ENOENT") return null;
+    throw new Error(`declarations: cannot read ${file} (${code})`, { cause: error });
   }
 }
 
