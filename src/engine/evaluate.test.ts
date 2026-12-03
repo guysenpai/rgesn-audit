@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { Check } from "../checks/registry.ts";
 import { contentId, hashOf } from "../evidence/canonical.ts";
 import type { Mapping, Referential } from "../referential/types.ts";
 import { criterion, makeSet, requirement, stubCheck } from "../testing/sets.ts";
@@ -174,6 +175,15 @@ test("the order of the records in the set changes nothing", () => {
   const evaluation = evaluate({ jeu, referentiel, mapping, checks: [stubCheck], outil: "0.1.0" });
   assert.ok(evaluation.agregats.some((a) => a.instable));
   assert.equal(evaluate({ jeu: reversed, referentiel, mapping, checks: [stubCheck], outil: "0.1.0" }).id, evaluation.id);
+});
+test("the requirements are evaluated with the given date and configuration, not only recorded with them", () => {
+  const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B); answer(s, "9.2/declare");
+  const later = run(s, { date_evaluation: "2027-06-01" }).criteres[1]!;
+  assert.deepEqual([states(s)[1], [later.etat, later.verdict_propose]], [["9.2", "evalue", "conforme", "declaration"], ["a_confirmer", "conforme"]]);
+  const byHost: Check = { ...stubCheck, run: ({ preuves, configuration }) =>
+    ({ issue: configuration.hotes_controles.includes("app.test") ? "conforme" : "non_conforme", force: "etabli", preuves: preuves.map(({ id }) => id), motifs: [] }) };
+  const verdict = (overrides = {}) => run(s, { checks: [byHost], ...overrides }).criteres[0]!.exigences[0]!.verdict;
+  assert.deepEqual([verdict(), verdict({ configuration: { hotes_controles: ["autre.test"], canaris: 0 } })], ["conforme", "non_conforme"]);
 });
 test("the evaluation date is a real AAAA-MM-JJ date, given or taken from the context", () => {
   const refusal = (value: string) => ({ message: `date_evaluation: expected a real date AAAA-MM-JJ, got ${JSON.stringify(value)}` });
