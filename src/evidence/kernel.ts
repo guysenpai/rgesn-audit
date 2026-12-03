@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
-import { DATE, FILES, NAME, SCHEMA } from "./records.ts";
+import { DATE, FILES, NAME, SCHEMA, vouchesFor } from "./records.ts";
 import type { Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
 import { evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
 import type { Placement } from "./types.ts";
@@ -89,6 +89,17 @@ function checkCoord(plan: Plan, coord: Releve["coord"], placement: Placement) {
   }
 }
 
+/** Why a relevé does not vouch for what its collector wrote where and when it says, or undefined: a count nobody checks could claim anything. */
+function miscount(releve: Releve, written: readonly Evidence[]): Error | undefined {
+  const { collecteur, coord, perimetre, statut, preuves } = releve;
+  const count = written.filter((evidence) => vouchesFor(releve, evidence)).length;
+  const cell = [...(coord.profil === null ? [] : [`profil ${coord.profil}`]), perimetre.niveau === "etape" ? `step ${perimetre.parcours}/${perimetre.etape}` : "service",
+    ...(coord.iteration === null ? [] : [`iteration ${coord.iteration}`])].join(", ");
+  if (preuves !== count) return new Error(`close: the relevé of ${collecteur} for ${cell} counts ${preuves} evidence, ${count} written`);
+  if (statut !== "ok" && preuves !== 0) return new Error(`close: the relevé of ${collecteur} for ${cell} is ${statut} and counts ${preuves} evidence`);
+  return undefined;
+}
+
 function findLeak(read: (file: string) => string, canaries: readonly string[]): CanaryLeak | undefined {
   if (canaries.length === 0) return undefined;
   // The files hold JSON text, where a quote, a backslash or a control character is written escaped: search both forms.
@@ -118,8 +129,8 @@ export function openSet(options: KernelOptions): SetWriter {
   let plan: Plan | undefined;
   let contextId: Id | undefined;
   let ended = false;
-  const releves = new Map<string, Id>(); // by collector, coord and scope
-  const preuveIds = new Set<Id>();
+  const releves = new Map<string, Releve>(); // by collector, coord and scope
+  const written = new Map<Id, Evidence>();
 
   const alive = (method: string) => {
     if (ended) throw new Error(`${method}: set is closed or aborted`);
@@ -190,9 +201,9 @@ export function openSet(options: KernelOptions): SetWriter {
         ...(raw.validite && { validite: { expire_le: raw.validite.expire_le } }),
         diffusion: type.diffusion, charge,
       });
-      if (!preuveIds.has(evidence.id)) {
+      if (!written.has(evidence.id)) {
         appendFileSync(join(dir, FILES.preuves), line(evidence));
-        preuveIds.add(evidence.id);
+        written.set(evidence.id, evidence);
       }
       return evidence.id;
     },
@@ -215,18 +226,26 @@ export function openSet(options: KernelOptions): SetWriter {
       const key = canonicalize({ collecteur: releve.collecteur, coord: releve.coord, perimetre: releve.perimetre });
       const known = releves.get(key);
       if (known !== undefined) {
-        if (known === releve.id) return known;
+        if (known.id === releve.id) return known.id;
         throw new Error("record: a relevé is already recorded for this collector, coord and scope");
       }
       appendFileSync(join(dir, FILES.releves), line(releve));
-      releves.set(key, releve.id);
+      releves.set(key, releve);
       return releve.id;
     },
     close() {
       const state = started("close");
+      const evidence = [...written.values()];
+      for (const releve of releves.values()) {
+        const error = miscount(releve, evidence);
+        if (error !== undefined) {
+          abort();
+          throw error;
+        }
+      }
       const index: Index = {
         schema: SCHEMA, plan: state.plan.id, contextes: [state.contextId],
-        racines: { releves: rootOf([...releves.values()]), preuves: rootOf([...preuveIds]), preuves_internes: rootOf([]) },
+        racines: { releves: rootOf([...releves.values()].map(({ id }) => id)), preuves: rootOf([...written.keys()]), preuves_internes: rootOf([]) },
       };
       const indexLine = line(index);
       const leak = findLeak((file) => (file === FILES.index ? indexLine : readFileSync(join(dir, file), "utf8")), canaries);

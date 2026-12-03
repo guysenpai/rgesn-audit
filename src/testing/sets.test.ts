@@ -14,7 +14,7 @@ const byId = <T extends { id: string }>(records: T[]) => [...records].sort((a, b
 
 test("a hand-made set is the set the kernel writes from the same records", () => {
   const s = makeSet({ iterations: 2, profils: ["chromium-froid", "chromium-chaud"] });
-  s.relevesOk(); s.releve("declaration", "ignore");
+  s.relevesOk(); s.releve("declaration", "ok"); // it vouches for the two declarations below: an ignored one would count none (final wave, A2)
   s.requete({ parcours: "p", etape: "a" }); s.requete({ parcours: "p", etape: "a" }, { url: "https://app.test/y", statut: 500 });
   s.requete({ profil: "chromium-chaud", parcours: "q", etape: "c", iteration: 2 }, { origine: "cache" });
   s.hote("hote.dns", { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 1 });

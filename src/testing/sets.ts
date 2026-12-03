@@ -2,7 +2,7 @@
 import type { Check } from "../checks/registry.ts";
 import { contentId, hashOf, rootOf } from "../evidence/canonical.ts";
 import type { Id } from "../evidence/canonical.ts";
-import { REFERENCE_PROFILE, SCHEMA, WARM_PROFILE } from "../evidence/records.ts";
+import { REFERENCE_PROFILE, SCHEMA, vouchesFor, WARM_PROFILE } from "../evidence/records.ts";
 import type { Context, Coord, Evidence, EvidenceSet, Index, Plan, Releve, Scope } from "../evidence/records.ts";
 import { evidenceType, placementOfReleve } from "../evidence/types.ts";
 import type { Criterion, Priority, Requirement } from "../referential/types.ts";
@@ -36,9 +36,9 @@ export function makeSet(spec: SetSpec = {}) {
     navigateur: { nom: "chromium", version: "test" }, environnement: { plateforme: "test", arch: "test", node: "test" },
     configuration: { hotes_controles: spec.hotes_controles ?? ["app.test"], canaris: 0 },
   });
-  // By id, like the kernel: the same content twice is one record.
+  // By content, like the kernel: the same content twice is one record. A relevé gets its count when the set is built.
   const preuves = new Map<Id, Evidence>();
-  const releves = new Map<Id, Releve>();
+  const releves = new Map<string, Omit<Releve, "id" | "preuves">>();
   const seqs = new Map<string, number>();
   const nextSeq = (...key: unknown[]) => {
     const name = JSON.stringify(key);
@@ -58,14 +58,13 @@ export function makeSet(spec: SetSpec = {}) {
   }
 
   // At the service, the coordinates of the collector's evidence, as the kernel requires: a declaration's are null, a host's are of the measure pass.
-  function releve(collecteur: string, statut: Releve["statut"], cell: CellRef | { profil: string } = { profil: REFERENCE_PROFILE }): Releve {
+  function releve(collecteur: string, statut: Releve["statut"], cell: CellRef | { profil: string } = { profil: REFERENCE_PROFILE }): void {
     const where: Pick<Releve, "coord" | "perimetre"> = "parcours" in cell
       ? { coord: { profil: cell.profil ?? REFERENCE_PROFILE, passe: "mesure", iteration: cell.iteration ?? 1 }, perimetre: { niveau: "etape", parcours: cell.parcours, etape: cell.etape } }
       : { coord: placementOfReleve(collecteur, "service") === "declaration" ? { profil: null, passe: null, iteration: null } : { profil: cell.profil, passe: "mesure", iteration: null },
         perimetre: { niveau: "service" } };
-    const record = withId<Omit<Releve, "id">>({ schema: SCHEMA, contexte: context.id, collecteur, version: 1, ...where, statut, preuves: 0, ignorees: 0 });
-    releves.set(record.id, record);
-    return record;
+    const draft: Omit<Releve, "id" | "preuves"> = { schema: SCHEMA, contexte: context.id, collecteur, version: 1, ...where, statut, ignorees: 0 };
+    releves.set(JSON.stringify(draft), draft);
   }
 
   return {
@@ -92,11 +91,14 @@ export function makeSet(spec: SetSpec = {}) {
       }
     },
     build(): EvidenceSet {
+      // The counts the kernel checks at close: what the relevé vouches for when ok, none otherwise.
+      const sealed = [...releves.values()].map((draft) =>
+        withId<Omit<Releve, "id">>({ ...draft, preuves: draft.statut === "ok" ? [...preuves.values()].filter((evidence) => vouchesFor(draft, evidence)).length : 0 }));
       const index: Index = {
         schema: SCHEMA, plan: plan.id, contextes: [context.id],
-        racines: { releves: rootOf([...releves.keys()]), preuves: rootOf([...preuves.keys()]), preuves_internes: rootOf([]) },
+        racines: { releves: rootOf(sealed.map(({ id }) => id)), preuves: rootOf([...preuves.keys()]), preuves_internes: rootOf([]) },
       };
-      return { id: hashOf(index), plan, contextes: [context], releves: [...releves.values()], preuves: [...preuves.values()] };
+      return { id: hashOf(index), plan, contextes: [context], releves: sealed, preuves: [...preuves.values()] };
     },
   };
 }

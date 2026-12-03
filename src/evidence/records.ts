@@ -49,6 +49,11 @@ export function covers(outer: Scope, inner: Scope): boolean {
   return path(outer).every((part, index) => part === innerPath[index]);
 }
 
+/** The evidence a relevé vouches for: written by its collector, at its coordinates, in its scope. */
+export const vouchesFor = (releve: Pick<Releve, "collecteur" | "coord" | "perimetre">, evidence: Pick<Evidence, "methode" | "coord" | "perimetre">): boolean =>
+  evidence.methode.collecteur === releve.collecteur && evidence.coord.profil === releve.coord.profil && evidence.coord.passe === releve.coord.passe
+  && evidence.coord.iteration === releve.coord.iteration && covers(releve.perimetre, evidence.perimetre);
+
 export type Coord = { profil: string | null; passe: "mesure" | null; iteration: number | null; seq: number };
 
 export type Plan = {

@@ -30,8 +30,10 @@ function write(options: { canaries?: string[]; urls?: string[]; tokenKey?: Buffe
     parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition: "sha256:" + "0".repeat(64) }] }] });
   set.writeContext({ debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
     environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: options.canaries?.length ?? 0 } });
-  (options.urls ?? ["https://app.test/salaries/4821300977?email=a%40b.fr", "https://app.test/app.js"]).forEach((url, index) => set.emit(requete(url, index + 1)));
-  set.record({ collecteur: "reseau", version: 1, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1 }, perimetre: step, statut: "ok", preuves: 2, ignorees: 0 });
+  const urls = options.urls ?? ["https://app.test/salaries/4821300977?email=a%40b.fr", "https://app.test/app.js"];
+  urls.forEach((url, index) => set.emit(requete(url, index + 1)));
+  // The relevé counts what was written: the kernel checks it at close (final wave, A2).
+  set.record({ collecteur: "reseau", version: 1, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1 }, perimetre: step, statut: "ok", preuves: urls.length, ignorees: 0 });
   return { directory, set };
 }
 
@@ -204,7 +206,7 @@ test("an evidence and a relevé carry the envelope of their type and only their 
   // Only a declaration carries an expiry (final wave, A1): its envelope is checked on one.
   set.emit({ type: "declaration.reponse", perimetre: { niveau: "service" }, coord: { profil: null, passe: null, iteration: null, seq: 1 }, validite: { expire_le: "2026-12-31", stray: "secret" },
     charge: { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" } } as RawEvidence);
-  set.record({ ...releveInput, stray: "secret", coord: { ...releveInput.coord, stray: "secret" }, perimetre: { ...step, stray: "secret" } } as ReleveInput);
+  set.record({ ...releveInput, preuves: 1, stray: "secret", coord: { ...releveInput.coord, stray: "secret" }, perimetre: { ...step, stray: "secret" } } as ReleveInput);
   const { jeu } = readSet(set.close().directory);
   const evidence = jeu.preuves.find(({ type }) => type === "reseau.requete");
   const declared = jeu.preuves.find(({ type }) => type === "declaration.reponse");
@@ -358,7 +360,7 @@ test("readSet returns the records sorted by id, whatever the order of the lines"
   const { set } = open();
   ["a", "b", "c", "d"].forEach((name, index) => set.emit(requete(`https://app.test/${name}.js`, index + 1)));
   // A step's relevé has an iteration (final wave, A1): the third one is of another step.
-  [1, 2, 3].forEach((iteration) => set.record(iteration === 3 ? { ...releveInput, perimetre: { ...step, etape: "b" } } : { ...releveInput, coord: { ...releveInput.coord, iteration } }));
+  [1, 2, 3].forEach((iteration) => set.record(iteration === 3 ? { ...releveInput, perimetre: { ...step, etape: "b" } } : { ...releveInput, coord: { ...releveInput.coord, iteration }, preuves: iteration === 1 ? 4 : 0 }));
   const closed = set.close();
   const before = readSet(closed.directory).jeu;
   for (const records of [before.preuves, before.releves]) assert.deepEqual(records.map((record) => record.id), records.map((record) => record.id).sort());
@@ -549,6 +551,46 @@ test("a relevé has the coordinates of what it vouches for: a step's those of a 
   set.record(atService("hote", { profil: "chromium-froid", passe: "mesure", iteration: null }));
   set.record(atService("declaration", nowhere));
   assert.equal(readSet(set.close().directory).jeu.releves.length, 2);
+});
+
+// Final wave, A2: the counts of a relevé are checked at close.
+test("a relevé that counts other than what its collector wrote in its cell fails the run, names the collector and the cell, and deletes the set", () => {
+  const { directory, set } = open();
+  set.emit(requete("https://app.test/a", 1));
+  set.emit({ ...requete("https://app.test/b", 1), coord: { ...requete("https://app.test/b").coord, iteration: 2 } }); // another iteration
+  set.emit({ ...requete("https://app.test/c", 1), perimetre: { ...step, etape: "b" } }); // another step
+  set.emit({ type: "hote.dns", perimetre: service, coord: { profil: "chromium-froid", passe: "mesure", iteration: null, seq: 1 }, charge: dnsCharge }); // another collector
+  set.record({ ...releveInput, preuves: 2 });
+  assert.throws(() => set.close(), { message: "close: the relevé of reseau for profil chromium-froid, step p/a, iteration 1 counts 2 evidence, 1 written" });
+  assert.deepEqual(readdirSync(join(directory, "jeux")), []);
+  assert.throws(() => set.close(), /set is closed or aborted/);
+});
+test("a relevé of the service counts its collector's evidence of the same profile; a failed or ignored one counts none", () => {
+  const dns = (profil: string | null) => ({ type: "hote.dns", perimetre: service, coord: { profil, passe: "mesure", iteration: null, seq: 1 }, charge: dnsCharge }) as RawEvidence;
+  const hote = (profil: string | null, preuves: number, statut: ReleveInput["statut"] = "ok"): ReleveInput =>
+    ({ collecteur: "hote", version: 1, coord: { profil, passe: "mesure", iteration: null }, perimetre: service, statut, preuves, ignorees: 0 });
+  const { set } = open();
+  set.emit(dns("chromium-froid"));
+  set.emit(dns(null));
+  set.record(hote("chromium-froid", 1));
+  set.record(hote(null, 1));
+  assert.equal(readSet(set.close().directory).jeu.releves.length, 2);
+
+  const failed = open();
+  failed.set.emit(dns("chromium-froid"));
+  failed.set.record(hote("chromium-froid", 1, "echec"));
+  assert.throws(() => failed.set.close(), { message: "close: the relevé of hote for profil chromium-froid, service is echec and counts 1 evidence" });
+  const ignored = open();
+  ignored.set.record(hote(null, 0, "ignore"));
+  assert.equal(readSet(ignored.set.close().directory).jeu.releves[0]?.statut, "ignore");
+});
+test("the counts are checked before the canary search", () => {
+  const set = fresh(tmp(), ["camille-martin"]);
+  set.writePlan(planInput);
+  set.writeContext(contextInput);
+  set.emit(requete("https://app.test/x/camille-martin"));
+  set.record({ ...releveInput, preuves: 2 });
+  assert.throws(() => set.close(), (error: unknown) => !(error instanceof CanaryLeak) && /counts 2 evidence, 1 written/.test(String(error)));
 });
 
 test("an unknown evidence type is ignored with a warning", () => {
