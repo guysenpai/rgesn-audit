@@ -1,11 +1,11 @@
 // The evaluation of a set (ADR-001 D4, D7, D10; ADR-000 D4, D5): requirements, criteria, aggregates, indicators. A pure function of its input.
 import type { Check } from "../checks/registry.ts";
 import { contentId, hashOf } from "../evidence/canonical.ts";
-import { covers, isRealDate } from "../evidence/records.ts";
-import type { Configuration, Evidence, EvidenceSet, Releve } from "../evidence/records.ts";
+import { isRealDate } from "../evidence/records.ts";
+import type { Configuration, Evidence, EvidenceSet } from "../evidence/records.ts";
 import { WEIGHTS } from "../referential/types.ts";
 import type { Criterion, Mapping, Provenance, Referential } from "../referential/types.ts";
-import { evaluateRequirement, weakestOf } from "./requirement.ts";
+import { atCell, compareText, evaluateRequirement, iterationsOf, weakestOf } from "./requirement.ts";
 import type { Aggregate, CriterionResult, Evaluation, Finding, Ratio, RequirementResult, Verdict } from "./types.ts";
 
 export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mapping: Mapping; checks: readonly Check[]; outil: string; date_evaluation?: string; configuration?: Configuration };
@@ -13,9 +13,6 @@ export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mappin
 // From the weakest to the strongest (ADR-001 D4): the worst requirement decides.
 const RANK = ["na", "conforme", "a_confirmer", "non_evalue", "erreur", "non_conforme"] as const;
 type Standing = (typeof RANK)[number];
-
-// UTF-16 code units, no locale: the same order on every machine.
-const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // Criteria
 
@@ -87,15 +84,11 @@ function aggregateOf(cell: Pick<Aggregate, "profil" | "parcours" | "etape">, met
 /** Per step and profile, over the iterations whose network relevé is ok: the number of requests and the bytes transferred. */
 function aggregatesOf(jeu: EvidenceSet): Aggregate[] {
   const { plan } = jeu;
-  const iterations = Array.from({ length: plan.iterations }, (_, index) => index + 1);
   const cells = plan.profils.flatMap(({ nom }) => plan.parcours.flatMap((journey) => journey.etapes.map((etape) => ({ profil: nom, parcours: journey.id, etape: etape.id }))));
   return cells.flatMap((cell) => {
-    const scope = { niveau: "etape", parcours: cell.parcours, etape: cell.etape } as const;
-    const at = (record: Releve | Evidence, iteration: number) =>
-      record.coord.profil === cell.profil && record.coord.passe === "mesure" && record.coord.iteration === iteration && covers(scope, record.perimetre);
-    const requests = iterations
-      .filter((iteration) => jeu.releves.some((releve) => releve.collecteur === "reseau" && releve.statut === "ok" && at(releve, iteration)))
-      .map((iteration) => jeu.preuves.filter((evidence) => evidence.type === "reseau.requete" && at(evidence, iteration)));
+    const requests = iterationsOf(plan)
+      .filter((iteration) => jeu.releves.some((releve) => releve.collecteur === "reseau" && releve.statut === "ok" && atCell(releve, cell, iteration)))
+      .map((iteration) => jeu.preuves.filter((evidence) => evidence.type === "reseau.requete" && atCell(evidence, cell, iteration)));
     if (requests.length === 0) return [];
     return [
       aggregateOf(cell, "octets_transferes", requests.map((list) => list.reduce((sum, evidence) => sum + bytesOf(evidence), 0))),

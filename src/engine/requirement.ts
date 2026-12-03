@@ -24,10 +24,10 @@ const atLeast = (provenance: Provenance, level: Provenance) => PROVENANCE_RANK[p
 /** The weakest of a non-empty list of provenances (ADR-001 D4 rule 6): what a conforme verdict shows. */
 export const weakestOf = (provenances: readonly Provenance[]) => provenances.reduce((a, b) => (PROVENANCE_RANK[a] <= PROVENANCE_RANK[b] ? a : b));
 
-const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations }, (_, index) => index + 1);
+export const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations }, (_, index) => index + 1);
 
 // UTF-16 code units, no locale: the same order on every machine.
-const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const compareSujet = (a: string | null, b: string | null) => (a === null || b === null ? (a === null ? 0 : 1) - (b === null ? 0 : 1) : compareText(a, b));
 const compareMotif = (a: Motif, b: Motif) => compareText(a.code, b.code) || compareSujet(a.sujet, b.sujet);
 
@@ -43,13 +43,13 @@ export function cellsOf(requirement: Requirement, plan: Plan): Cell[] {
     journey.etapes.map((etape) => ({ profil, parcours: journey.id, etape: etape.id, critique: journey.critique }))));
 }
 
-const scopeOf = (cell: Cell): Scope =>
+const scopeOf = (cell: Pick<Cell, "parcours" | "etape">): Scope =>
   (cell.parcours === null || cell.etape === null ? { niveau: "service" } : { niveau: "etape", parcours: cell.parcours, etape: cell.etape });
 
 // Relevés
 
-// At the cell's step and profile, in this iteration of the measure pass.
-const atCell = (record: Releve | Evidence, cell: Cell, iteration: number) =>
+/** At the cell's step and profile, in this iteration of the measure pass: what a check reads for the cell, and what an aggregate counts. */
+export const atCell = (record: Releve | Evidence, cell: Pick<Cell, "profil" | "parcours" | "etape">, iteration: number) =>
   covers(scopeOf(cell), record.perimetre) && record.coord.profil === cell.profil && record.coord.passe === "mesure" && record.coord.iteration === iteration;
 
 // At service scope, for the cell's profile or for every profile; passe and iteration do not matter.
