@@ -4,6 +4,12 @@ import { createHash } from "node:crypto";
 export type Id = string;
 export const ID = /^sha256:[0-9a-f]{64}$/;
 
+/** The 64 hex characters of an id: the name of a set's directory or of an evaluation's files. */
+export const hexOf = (id: Id): string => id.slice("sha256:".length);
+
+/** UTF-16 code units, no locale: the same order on every machine, and the key order of RFC 8785. */
+export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 const refuse = (path: string, reason: string) => new TypeError(`${path || "(root)"}: ${reason}`);
 
 export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
@@ -31,10 +37,9 @@ function canonicalizeAt(value: unknown, path: string): string {
   // Array.from, not map: a hole in a sparse array must reach canonicalizeAt as undefined and be refused.
   if (Array.isArray(value)) return `[${Array.from(value, (item, index) => canonicalizeAt(item, `${path}[${index}]`)).join(",")}]`;
   if (isPlainObject(value)) {
-    // String < compares UTF-16 code units, which is the key order RFC 8785 asks for.
     const members = Object.entries(value)
       .filter(([, member]) => member !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .sort(([a], [b]) => compareText(a, b))
       .map(([key, member]) => `${quote(key, path, "object key")}:${canonicalizeAt(member, path ? `${path}.${key}` : key)}`);
     return `{${members.join(",")}}`;
   }
@@ -57,6 +62,9 @@ export function contentId(record: object): Id {
   if (!isPlainObject(record)) throw refuse("", notPlainObject(record));
   return hashOf(Object.fromEntries(Object.entries(record).filter(([key]) => key !== "id")));
 }
+
+/** A record with its id, the hash of the rest of its content. */
+export const withId = <T extends object>(record: T): T & { id: Id } => ({ ...record, id: contentId(record) });
 
 export function rootOf(ids: readonly Id[]): Id {
   return hashOf([...ids].sort());

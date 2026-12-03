@@ -1,11 +1,12 @@
 // The evaluation of a set (ADR-001 D4, D7, D10; ADR-000 D4, D5): requirements, criteria, aggregates, indicators. A pure function of its input.
 import type { Check } from "../checks/registry.ts";
-import { contentId, hashOf } from "../evidence/canonical.ts";
-import { isRealDate } from "../evidence/records.ts";
+import { compareText, contentId, hashOf } from "../evidence/canonical.ts";
+import { isRealDate, REAL_DATE_HINT } from "../evidence/records.ts";
 import type { Configuration, Evidence, EvidenceSet } from "../evidence/records.ts";
 import { WEIGHTS } from "../referential/types.ts";
 import type { Criterion, Mapping, Provenance, Referential } from "../referential/types.ts";
-import { atCell, compareText, evaluateRequirement, iterationsOf, weakestOf } from "./requirement.ts";
+import { reseauRequete } from "../evidence/types.ts";
+import { atCell, evaluateRequirement, iterationsOf, weakestOf } from "./requirement.ts";
 import type { Aggregate, CriterionResult, Evaluation, Finding, Ratio, RequirementResult, Verdict } from "./types.ts";
 
 export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mapping: Mapping; checks: readonly Check[]; outil: string; date_evaluation?: string; configuration?: Configuration };
@@ -94,8 +95,8 @@ function aggregatesOf(jeu: EvidenceSet): Aggregate[] {
   const cells = plan.profils.flatMap(({ nom }) => plan.parcours.flatMap((journey) => journey.etapes.map((etape) => ({ profil: nom, parcours: journey.id, etape: etape.id }))));
   return cells.flatMap((cell) => {
     const requests = iterationsOf(plan)
-      .filter((iteration) => jeu.releves.some((releve) => releve.collecteur === "reseau" && releve.statut === "ok" && atCell(releve, cell, iteration)))
-      .map((iteration) => jeu.preuves.filter((evidence) => evidence.type === "reseau.requete" && atCell(evidence, cell, iteration)));
+      .filter((iteration) => jeu.releves.some((releve) => releve.collecteur === reseauRequete.collecteur && releve.statut === "ok" && atCell(releve, cell, iteration)))
+      .map((iteration) => jeu.preuves.filter((evidence) => evidence.type === reseauRequete.type && atCell(evidence, cell, iteration)));
     if (requests.length === 0) return [];
     return [
       aggregateOf(cell, "octets_transferes", requests.map((list) => list.reduce((sum, evidence) => sum + bytesOf(evidence), 0))),
@@ -110,7 +111,7 @@ export function evaluate(input: EvaluateInput): Evaluation {
   if (contexte === undefined || others.length > 0) throw new Error(`a set must have exactly one context, this one has ${jeu.contextes.length}`);
   const date_evaluation = input.date_evaluation ?? contexte.debut.slice(0, 10);
   // Expiries compare with it as strings (T14), so only a real date in this exact form may enter.
-  if (!isRealDate(date_evaluation)) throw new Error(`date_evaluation: expected a real date AAAA-MM-JJ, got ${JSON.stringify(date_evaluation)}`);
+  if (!isRealDate(date_evaluation)) throw new Error(`date_evaluation: ${REAL_DATE_HINT}, got ${JSON.stringify(date_evaluation)}`);
   const configuration = input.configuration ?? contexte.configuration;
 
   const constats: Finding[] = [];

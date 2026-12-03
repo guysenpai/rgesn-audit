@@ -1,6 +1,6 @@
 // The verdict of one requirement on one evidence set (ADR-001 D1, D4 to D6): a pure function of its input.
 import type { Check } from "../checks/registry.ts";
-import { contentId, hashOf } from "../evidence/canonical.ts";
+import { compareText, contentId, hashOf } from "../evidence/canonical.ts";
 import { covers, REFERENCE_PROFILE } from "../evidence/records.ts";
 import type { Configuration, Evidence, EvidenceSet, Plan, Releve, Scope } from "../evidence/records.ts";
 import { evidenceType } from "../evidence/types.ts";
@@ -27,8 +27,6 @@ export const weakestOf = (provenances: readonly Provenance[]) => provenances.red
 
 export const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations }, (_, index) => index + 1);
 
-// UTF-16 code units, no locale: the same order on every machine.
-export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const compareSujet = (a: string | null, b: string | null) => (a === null || b === null ? (a === null ? 0 : 1) - (b === null ? 0 : 1) : compareText(a, b));
 const compareMotif = (a: Motif, b: Motif) => compareText(a.code, b.code) || compareSujet(a.sujet, b.sujet);
 // The motifs of a finding or of a proposal are a set: the same code and sujet is kept once.

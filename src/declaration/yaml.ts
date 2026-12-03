@@ -1,15 +1,13 @@
 import { parseDocument, YAMLError } from "yaml";
 import { isPlainObject } from "../evidence/canonical.ts";
-import { isRealDate } from "../evidence/records.ts";
+import { isRealDate, REAL_DATE_HINT } from "../evidence/records.ts";
 import type { RawEvidence } from "../evidence/records.ts";
-import { evidenceType } from "../evidence/types.ts";
+import { evidenceType, quoted } from "../evidence/types.ts";
 import type { FieldSpec } from "../evidence/types.ts";
 import type { Mapping, Requirement } from "../referential/types.ts";
 
 const ROOT_FIELDS = ["version", "reponses", "confirmations"];
 const DATES = ["le", "expire_le"];
-const DATE_HINT = "expected a real date AAAA-MM-JJ";
-const quoted = JSON.stringify;
 
 // The fields of an entry are the fields of its evidence type, and the expiry, which goes to validite and not to the charge and is a date like `le`.
 function fieldsOf(type: string): [string, FieldSpec][] {
@@ -30,8 +28,8 @@ function refusal(name: string, value: string, spec: FieldSpec): string | undefin
   if (name === "exigence") return undefined; // the mapping says which requirements exist
   const isDate = DATES.includes(name);
   if (spec.valeurs && !spec.valeurs.includes(value)) return `expected one of ${spec.valeurs.join(", ")}`;
-  if (spec.motif && !spec.motif.test(value)) return isDate ? DATE_HINT : `expected a value matching ${spec.motif}`;
-  return isDate && !isRealDate(value) ? DATE_HINT : undefined;
+  if (spec.motif && !spec.motif.test(value)) return isDate ? REAL_DATE_HINT : `expected a value matching ${spec.motif}`;
+  return isDate && !isRealDate(value) ? REAL_DATE_HINT : undefined;
 }
 
 function readEntry(kind: Kind, entry: Record<string, unknown>, seq: number, requirements: Map<string, Requirement>, seen: Set<string>) {

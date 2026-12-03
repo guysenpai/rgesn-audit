@@ -1,4 +1,5 @@
 // What a team declares for a requirement (ADR-001 D5, ADR-000 D6 rule 4, T6, T14): its answers, as findings, and its confirmation.
+import { compareText } from "../evidence/canonical.ts";
 import type { Evidence, EvidenceSet } from "../evidence/records.ts";
 import { evidenceType } from "../evidence/types.ts";
 import type { Requirement } from "../referential/types.ts";
@@ -35,7 +36,7 @@ const issueOf = (decision: Verdict): Issue => (decision === "na" ? "sans_objet" 
 
 // By id, so that the order of the records in the set changes nothing. Ids are unique in a set.
 const declarationsOf = (requirement: Requirement, jeu: EvidenceSet, type: string) =>
-  jeu.preuves.filter((evidence) => evidence.type === type && evidence.charge.exigence === requirement.id).sort((a, b) => (a.id < b.id ? -1 : 1));
+  jeu.preuves.filter((evidence) => evidence.type === type && evidence.charge.exigence === requirement.id).sort((a, b) => compareText(a.id, b.id));
 
 // A declaration holds for the whole service and every profile. Once expired, it only proposes its decision.
 const declaredFinding = (requirement: Requirement, evidence: Evidence, issue: Issue, expired: boolean): FindingFields => ({

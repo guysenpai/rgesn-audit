@@ -1,10 +1,11 @@
 // The Markdown report of an evaluation: a pure function of its four arguments, with no clock and no file. Everything it prints
 // is already masked in the evaluation and in the set, so it prints what is there and never rebuilds a URL.
-import { compareText } from "../engine/requirement.ts";
 import type { Contradiction, CriterionResult, Evaluation, Finding, Issue, Motif, RequirementResult, Verdict } from "../engine/types.ts";
+import { compareText } from "../evidence/canonical.ts";
 import type { Id } from "../evidence/canonical.ts";
 import { isRealDate } from "../evidence/records.ts";
 import type { EvidenceSet, Scope } from "../evidence/records.ts";
+import { reseauRequete } from "../evidence/types.ts";
 import type { Block, Criterion, Mapping, Provenance, Referential, Requirement } from "../referential/types.ts";
 import { motifText } from "./texts.ts";
 
@@ -81,7 +82,7 @@ function measureBlocks({ agregats }: Evaluation, { plan, releves }: EvidenceSet)
     `| ${parcours} | ${etape} | ${profil} | ${value(profil, parcours, etape, "requetes")} | ${value(profil, parcours, etape, "octets_transferes")} |`);
   // The requests the network collector left out of a step, the largest count over the iterations.
   const ignored = cells.flatMap(({ parcours, etape, profil }) => {
-    const most = Math.max(0, ...releves.filter((releve) => releve.collecteur === "reseau" && releve.coord.profil === profil && releve.perimetre.niveau === "etape"
+    const most = Math.max(0, ...releves.filter((releve) => releve.collecteur === reseauRequete.collecteur && releve.coord.profil === profil && releve.perimetre.niveau === "etape"
       && releve.perimetre.parcours === parcours && releve.perimetre.etape === etape).map(({ ignorees }) => ignorees));
     return most > 0 ? [`- Parcours ${codeSpan(parcours)}, étape ${codeSpan(etape)}, profil ${codeSpan(profil)} : ${most}`] : [];
   });

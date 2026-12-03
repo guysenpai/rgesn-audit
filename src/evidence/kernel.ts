@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalize, contentId, hashOf, ID, rootOf } from "./canonical.ts";
+import { canonicalize, hashOf, hexOf, ID, rootOf, withId } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
 import { DATE, FILES, NAME, SCHEMA, vouchesFor } from "./records.ts";
@@ -40,7 +40,6 @@ const refuse: Refuse = (field, reason) => new Error(`${field}: ${reason}`);
 const isName = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const line = (record: unknown) => `${canonicalize(record)}\n`;
-const withId = <T extends object>(record: T): T & { id: Id } => ({ ...record, id: contentId(record) });
 
 function checkNames(path: string, key: string, items: readonly Record<string, unknown>[]) {
   const seen = new Set<unknown>();
@@ -288,7 +287,7 @@ export function openSet(options: KernelOptions): SetWriter {
       // Written once the search is over: an index.json on disk means the set passed it.
       writeFileSync(join(dir, FILES.index), indexLine);
       const id = hashOf(index);
-      const directory = join(sets, id.slice("sha256:".length));
+      const directory = join(sets, hexOf(id));
       // The same id is the same content: keep what is there.
       if (existsSync(directory)) rmSync(dir, { recursive: true, force: true });
       else renameSync(dir, directory);

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { contentId, hashOf, isPlainObject, rootOf } from "./canonical.ts";
+import { compareText, contentId, hashOf, isPlainObject, rootOf } from "./canonical.ts";
 import type { Id } from "./canonical.ts";
 import { FILES, SCHEMA } from "./records.ts";
 import type { Context, Evidence, EvidenceSet, Index, Plan, Releve } from "./records.ts";
@@ -46,7 +46,7 @@ function readRecords<T extends { id: Id }>(directory: string, file: string): T[]
     if (!idMatches(record)) throw new Error(`${file} line ${index + 1}: id does not match content`);
     return record;
   });
-  return records.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return records.sort((a, b) => compareText(a.id, b.id));
 }
 
 function readChecked<T extends { id: Id }>(directory: string, file: string, root: Id): T[] {

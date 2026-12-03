@@ -13,7 +13,8 @@ export type EvidenceType = {
   ressource?: (charge: Record<string, unknown>) => string; // required when niveau is "ressource"
 };
 
-const quoted = JSON.stringify;
+/** A name as an error message writes it. */
+export const quoted = JSON.stringify;
 
 /** A record refused where it enters: its type and the field at fault, never a value. A collector can skip that one record and go on. */
 export class EvidenceRefused extends Error {
@@ -52,7 +53,8 @@ const texte: FieldSpec = { classe: "texte_libre" };
 const exigence: FieldSpec = { classe: "enum", motif: REQUIREMENT_ID };
 const le: FieldSpec = { classe: "enum", motif: DATE };
 
-const reseauRequete = defineType({
+/** The requests of a step: the aggregates and the report read their type and collector from here. */
+export const reseauRequete = defineType({
   type: "reseau.requete", provenance: "mesure", collecteur: "reseau", version: 1, niveau: "ressource", diffusion: "exportable",
   identite: ["methode", "url"],
   ressource: (charge) => `${charge.methode} ${charge.url}`,

@@ -15,6 +15,7 @@ export const DATE = /^\d{4}-\d{2}-\d{2}$/;
  * A real calendar date written AAAA-MM-JJ. Date.parse rolls 2026-02-30 over to March, so the date has to come back as it went in;
  * the shape is checked too, since an expanded year such as +020000-01 also comes back unchanged.
  */
+export const REAL_DATE_HINT = "expected a real date AAAA-MM-JJ";
 export const isRealDate = (value: string) => {
   const time = Date.parse(value);
   return DATE.test(value) && !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;

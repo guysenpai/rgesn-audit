@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { CHECKS } from "./checks/registry.ts";
 import { evaluate } from "./engine/evaluate.ts";
 import type { Evaluation } from "./engine/types.ts";
-import { canonicalize } from "./evidence/canonical.ts";
+import { canonicalize, hexOf } from "./evidence/canonical.ts";
 import { readSet } from "./evidence/store.ts";
 import { loadMapping, loadReferential } from "./referential/load.ts";
 import { renderReport } from "./report/markdown.ts";
@@ -45,7 +45,7 @@ export function replay(options: { jeu: string; sortie: string; date?: string }):
   const evaluation = evaluate({ jeu, referentiel, mapping, checks: CHECKS, outil: toolVersion(), date_evaluation: options.date });
   // Both texts are built before anything is written: an error of either leaves no file.
   const rapport = renderReport(evaluation, jeu, referentiel, mapping);
-  const name = evaluation.id.slice("sha256:".length);
+  const name = hexOf(evaluation.id);
   const fichiers = { evaluation: join(evaluations, `${name}.json`), rapport: join(rapports, `${name}.md`) };
   mkdirSync(evaluations, { recursive: true });
   mkdirSync(rapports, { recursive: true });

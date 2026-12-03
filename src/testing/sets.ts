@@ -1,6 +1,6 @@
 // Hand-made evidence sets for tests: the records the kernel would write, without the disk. Imported by tests only.
 import type { Check } from "../checks/registry.ts";
-import { contentId, hashOf, rootOf } from "../evidence/canonical.ts";
+import { hashOf, rootOf, withId } from "../evidence/canonical.ts";
 import type { Id } from "../evidence/canonical.ts";
 import { REFERENCE_PROFILE, SCHEMA, vouchesFor, WARM_PROFILE } from "../evidence/records.ts";
 import type { Context, Coord, Evidence, EvidenceSet, Index, Plan, Releve, Scope } from "../evidence/records.ts";
@@ -15,8 +15,6 @@ const REQUEST = { methode: "GET", url: "https://app.test/x", url_jetons: [], typ
   encodage: "gzip", origine: "reseau", octets_transferes: 100, octets_decodes: 300, entetes: {} };
 const ANSWER = { decision: "conforme", justification: "j", par: "p", le: "2026-11-20" };
 const CONFIRMATION = { ...ANSWER, proposition: `sha256:${"0".repeat(64)}` };
-
-const withId = <T extends object>(record: T): T & { id: Id } => ({ ...record, id: contentId(record) });
 
 export function makeSet(spec: SetSpec = {}) {
   const iterations = spec.iterations ?? 1;
