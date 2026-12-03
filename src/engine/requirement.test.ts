@@ -172,6 +172,13 @@ test("motifs are sorted by code then sujet, null first, in UTF-16 code units; ev
   assert.equal(finding.preuves.length, 2);
   assert.deepEqual(finding.preuves, [...finding.preuves].sort());
 });
+test("the motifs of a finding are a set: the same code and sujet twice is kept once", () => {
+  const twice: Check = { ...stubCheck, run: ({ preuves }) => ({ issue: "non_conforme", force: "etabli", preuves: preuves.map((p) => p.id),
+    motifs: [{ code: "ko", sujet: "a" }, { code: "ko", sujet: null }, { code: "ko", sujet: "a" }, { code: "a_verifier", sujet: "a" }, { code: "ko", sujet: null }] }) };
+  const s = makeSet(); s.relevesOk(); s.requete(A);
+  const finding = run(s.build(), [twice]).constats[0]!;
+  assert.deepEqual(finding.motifs, [{ code: "a_verifier", sujet: "a" }, { code: "ko", sujet: null }, { code: "ko", sujet: "a" }]);
+});
 test("a requirement that cites a check not given is an error naming both", () => {
   assert.throws(() => run(makeSet().build(), []), /9\.1\/stub.*stub@1/);
 });

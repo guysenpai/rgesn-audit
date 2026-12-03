@@ -30,6 +30,8 @@ export const iterationsOf = (plan: Plan) => Array.from({ length: plan.iterations
 export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const compareSujet = (a: string | null, b: string | null) => (a === null || b === null ? (a === null ? 0 : 1) - (b === null ? 0 : 1) : compareText(a, b));
 const compareMotif = (a: Motif, b: Motif) => compareText(a.code, b.code) || compareSujet(a.sujet, b.sujet);
+// The motifs of a finding or of a proposal are a set: the same code and sujet is kept once.
+const uniqueMotifs = (motifs: readonly Motif[]) => [...new Map(motifs.map((motif) => [JSON.stringify([motif.code, motif.sujet]), motif])).values()].sort(compareMotif);
 
 // Cells
 
@@ -122,7 +124,7 @@ function seal(fields: FindingFields): Finding {
 function findingOf(requirement: Requirement, check: Check, cell: Cell, iteration: number, outcome: CheckOutcome): Finding {
   return seal({
     exigence: requirement.id, check: check.id, profil: cell.profil, iteration, perimetre: scopeOf(cell),
-    issue: outcome.issue, force: outcome.force, provenance: check.provenance, preuves: [...outcome.preuves].sort(), motifs: [...outcome.motifs].sort(compareMotif),
+    issue: outcome.issue, force: outcome.force, provenance: check.provenance, preuves: [...outcome.preuves].sort(), motifs: uniqueMotifs(outcome.motifs),
   });
 }
 
@@ -198,8 +200,6 @@ function cellContradictions({ cell, retained }: CellOutcome, findings: readonly 
 
 const settled = (etat: State, verdict: Verdict | null, provenance: Provenance | null): Decision =>
   ({ etat, verdict, provenance, verdict_propose: null, empreinte_proposition: null, motifs_proposition: [] });
-
-const uniqueMotifs = (motifs: readonly Motif[]) => [...new Map(motifs.map((motif) => [JSON.stringify([motif.code, motif.sujet]), motif])).values()].sort(compareMotif);
 
 /** What a human is asked to confirm: the proposals of every cell, or na when everything retained, critical or not, is sans_objet. */
 function proposedVerdict(outcomes: readonly CellOutcome[], proposals: readonly Finding[]): { verdict: Verdict; motifs: Motif[] } | undefined {
