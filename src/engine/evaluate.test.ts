@@ -103,6 +103,19 @@ test("a criterion proposes non_conforme when one of its requirements does", () =
   answer(s, "9.1/declare", { decision: "non_conforme" }, "2026-01-01");
   assert.deepEqual(states(s)[0], ["9.1", "a_confirmer", "non_conforme", null]);
 });
+test("a criterion proposes what confirming every proposal would give: na when every requirement is na, established or proposed", () => {
+  // 9.1/stub has nothing to judge and proposes na; 9.1/declare is confirmed na.
+  const s = makeSet(); s.relevesOk(); answer(s, "9.1/declare", {}, "2026-01-01"); confirm(s, "9.1/declare", "na");
+  assert.deepEqual(states(s)[0], ["9.1", "a_confirmer", "na", null]);
+  // A sibling evalue conforme keeps it conforme.
+  const t = makeSet(); t.relevesOk(); answer(t, "9.1/declare");
+  assert.deepEqual(states(t)[0], ["9.1", "a_confirmer", "conforme", null]);
+  // Applicable to all: the proposal still says na; a confirmation of it gives erreur, as before.
+  const stubOnly = { ...mapping, exigences: { ...mapping.exigences, "9.2": [requirement("9.2/stub", { nature: "mesure", maille: "etape", checks: ["stub@1"] })] } };
+  const u = makeSet(); u.relevesOk();
+  const pending = run(u, { mapping: stubOnly }).criteres[1]!;
+  assert.deepEqual([pending.etat, pending.verdict_propose], ["a_confirmer", "na"]);
+});
 test("a non_conforme criterion shows the provenance of its first non_conforme requirement; automatic coverage reads every requirement", () => {
   const s = makeSet(); s.relevesOk(); s.requete(A, { statut: 500 }); s.requete(B); answer(s, "9.1/declare", { decision: "non_conforme" });
   const evaluation = run(s);

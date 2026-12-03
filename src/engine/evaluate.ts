@@ -6,7 +6,7 @@ import type { Configuration, Evidence, EvidenceSet, Releve } from "../evidence/r
 import { WEIGHTS } from "../referential/types.ts";
 import type { Criterion, Mapping, Provenance, Referential } from "../referential/types.ts";
 import { evaluateRequirement, weakestOf } from "./requirement.ts";
-import type { Aggregate, CriterionResult, Evaluation, Finding, Ratio, RequirementResult } from "./types.ts";
+import type { Aggregate, CriterionResult, Evaluation, Finding, Ratio, RequirementResult, Verdict } from "./types.ts";
 
 export type EvaluateInput = { jeu: EvidenceSet; referentiel: Referential; mapping: Mapping; checks: readonly Check[]; outil: string; date_evaluation?: string; configuration?: Configuration };
 
@@ -33,15 +33,20 @@ function provenanceOf(standing: Standing, exigences: readonly RequirementResult[
   return null;
 }
 
+// What the criterion would get if every proposal were confirmed as proposed (refines ADR-001 D4, which did not consider na).
+function proposedVerdict(exigences: readonly RequirementResult[]): Verdict {
+  if (exigences.some(({ verdict_propose }) => verdict_propose === "non_conforme")) return "non_conforme";
+  return exigences.every(({ verdict, verdict_propose }) => (verdict ?? verdict_propose) === "na") ? "na" : "conforme";
+}
+
 function criterionOf(criterion: Criterion, exigences: RequirementResult[]): CriterionResult {
   // Without a requirement (not yet split), nothing is judged: non_evalue, never na.
   const worst = exigences.map(standingOf).reduce<Standing>((a, b) => (RANK.indexOf(a) >= RANK.indexOf(b) ? a : b), exigences.length === 0 ? "non_evalue" : "na");
   const standing = worst === "na" && criterion.applicable_a_tous ? "erreur" : worst; // ADR-000 D4: na is refused for these
   const evaluated = standing === "na" || standing === "conforme" || standing === "non_conforme";
-  const proposesAgainst = exigences.some(({ verdict_propose }) => verdict_propose === "non_conforme");
   return {
     id: criterion.id, etat: evaluated ? "evalue" : standing, verdict: evaluated ? standing : null,
-    verdict_propose: standing !== "a_confirmer" ? null : proposesAgainst ? "non_conforme" : "conforme",
+    verdict_propose: standing === "a_confirmer" ? proposedVerdict(exigences) : null,
     provenance: provenanceOf(standing, exigences), exigences,
   };
 }
