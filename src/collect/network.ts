@@ -10,7 +10,10 @@ export type NetworkRecorder = {
   stopStep(): Promise<{ requetes: RawRequest[]; ignorees: number }>; // waits for the network to be quiet (T17)
 };
 
-const RESOURCE_TYPES: readonly string[] = evidenceType("reseau.requete").champs.type_ressource?.valeurs ?? [];
+// A type without its list is a broken registry: every request would silently become "Other".
+const valeurs = evidenceType("reseau.requete").champs.type_ressource?.valeurs;
+if (valeurs === undefined) throw new Error("reseau.requete: type_ressource has no list of values");
+const RESOURCE_TYPES: readonly string[] = valeurs;
 
 /** The part of a CDP Network.Response that the charge reads. */
 type Response = { status: number; headers: Record<string, string>; mimeType: string; protocol?: string; fromDiskCache?: boolean; encodedDataLength: number };
