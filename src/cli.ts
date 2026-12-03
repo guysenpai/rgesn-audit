@@ -9,7 +9,7 @@ function rejouer(args: string[]): void {
   const { values } = parseArgs({ args, options: { jeu: { type: "string" }, date: { type: "string" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
   if (values.jeu === undefined) throw new Error(`--jeu is required: ${USAGE}`);
   const { evaluation, fichiers, avertissements } = replay({ jeu: values.jeu, sortie: values.sortie, date: values.date });
-  for (const warning of avertissements) console.log(warning);
+  for (const warning of avertissements) console.error(warning); // the output holds only the results, for a script to read
   for (const criterion of evaluation.criteres.filter(({ exigences }) => exigences.length > 0)) console.log(`${criterion.id}  ${stateLabel(criterion)}`);
   console.log(fichiers.evaluation);
   console.log(fichiers.rapport);

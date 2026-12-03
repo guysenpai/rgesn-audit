@@ -159,14 +159,17 @@ test("the tool is the version of package.json, and the date is the day the set b
   assert.equal(entrees.date_evaluation, "2026-12-02");
   assert.equal(replay({ jeu, sortie, date: "2026-06-30" }).evaluation.entrees.date_evaluation, "2026-06-30");
 });
-test("the warnings of the set are returned, and the command prints them first", async () => {
+test("the warnings of the set are returned, and the command prints them on the error stream, the results staying on the output", async () => {
   const sortie = inTmp();
   const jeu = writeSetByHand(inTmp(), ["x.y", "x.y", "z.z"]);
   const warnings = ['unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 record ignored'];
-  assert.deepEqual(replay({ jeu, sortie }).avertissements, warnings);
-  const { code, out } = await run(["rejouer", "--jeu", jeu, "--sortie", sortie]);
+  const { fichiers, avertissements } = replay({ jeu, sortie });
+  assert.deepEqual(avertissements, warnings);
+  const { code, out, err } = await run(["rejouer", "--jeu", jeu, "--sortie", sortie]);
   assert.equal(code, 0);
-  assert.deepEqual(out.slice(0, 2), warnings);
+  assert.deepEqual(err, warnings); // final wave, C5: they were printed first on the output
+  assert.deepEqual(out.slice(-2), [fichiers.evaluation, fichiers.rapport]);
+  assert.ok(!out.some((line) => warnings.includes(line)));
 });
 test("the command prints the criteria that are split, in the labels of the report, then the two paths", async () => {
   const sortie = inTmp();
