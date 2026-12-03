@@ -109,14 +109,15 @@ function planOrder({ plan }: EvidenceSet): Context["order"] {
   };
 }
 
-/** One bullet per finding, and under it the subjects of its reasons, sorted and without duplicates. */
+/** One bullet per finding that has a reason, and under it the subjects of its reasons, sorted and without duplicates. Without a reason there is nothing to say: the heading gives the state and the provenance. */
 function findingLines(finding: Finding, iterations: number): string[] {
+  if (finding.motifs.length === 0) return [];
   const { parcours, etape } = stepOf(finding.perimetre);
   const where = parcours === null ? ["Service"] : [`Parcours ${codeSpan(parcours)}`, ...(etape === null ? [] : [`étape ${codeSpan(etape)}`]), ...(finding.profil === null ? [] : [`profil ${codeSpan(finding.profil)}`])];
   if (finding.iteration !== null && iterations > 1) where.push(`itération ${finding.iteration}`);
   const labels = [...new Set(finding.motifs.map(({ code }) => code))].map((code) => motifText(code).libelle);
   const subjects = [...new Set(finding.motifs.flatMap(({ sujet }) => sujet ?? []))].sort(compareText);
-  return [`- ${where.join(", ")}${labels.length === 0 ? "" : ` : ${labels.join(", ")}`}`, ...subjects.map((subject) => `  - ${codeSpan(subject)}`)];
+  return [`- ${where.join(", ")} : ${labels.join(", ")}`, ...subjects.map((subject) => `  - ${codeSpan(subject)}`)];
 }
 
 // The discarded finding comes first: "a declared answer says conforme, the measure says non conforme".

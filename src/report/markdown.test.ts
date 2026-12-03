@@ -177,13 +177,11 @@ test("the subjects of a bullet are sorted together across its reasons, and sever
   assert.ok(section.includes("**Remédiation.** Activer TLS 1.3 sur ces origines. Activer TLS 1.3 sur ces hôtes.\n"));
 });
 
-test("a declared non-conformity has no reason to list and no remediation text, but its criterion still cites the fiche", () => {
+test("a declared non-conformity has no reason: no bullet, no remediation, but its criterion still cites the fiche", () => {
   const s = makeSet(); s.relevesOk(); s.declaration("declaration.reponse", { exigence: "1.3/referent-identifie", decision: "non_conforme" }, "2027-01-01");
   const { text } = render(s);
   const section = requirementSection(text, "1.3/referent-identifie");
-  assert.match(section, /^#### 1\.3\/referent-identifie : non conforme \(déclaration\)\n/);
-  assert.ok(section.includes("\n- Service\n"));
-  assert.ok(!section.includes("Remédiation") && !section.includes("```yaml"));
+  assert.equal(section, ["#### 1.3/referent-identifie : non conforme (déclaration)", "", `> ${citationOf("1.3/referent-identifie")}`, ""].join("\n"));
   assert.ok(text.slice(text.indexOf("### 1.3 —"), text.indexOf("\n### ", text.indexOf("### 1.3 —") + 1)).includes("Mise en œuvre, fiche 1.3 :"));
 });
 
