@@ -106,10 +106,25 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual(result, { requetes: [], ignorees: 0 });
     await context.close();
   });
-  test("a step hands over only the requests that started in it", async (t) => {
-    // A server whose answer the test holds back, so that a request of the first step ends during the second.
+  test("a fetch whose body is never read is recorded, and its step ends on quiet", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(witness.url, { waitUntil: "networkidle" });
+    const started = Date.now();
+    // Chromium 159 sends no loadingFinished for a body the page never reads, unless the cache reads it: suivi.js is not cacheable.
+    const { requetes, ignorees } = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
+    assert.ok(Date.now() - started < 1500);
+    assert.deepEqual([rows(requetes), requetes.map((r) => r.encodage), ignorees], [[["Fetch", "/static/suivi.js", 200, "reseau"]], ["gzip"], 0]);
+    await context.close();
+  });
+  test("a request is handed over by the step it started in, and by that one only", async (t) => {
+    // A server that sends its headers and the start of its body at once and holds the end back: a request answered in the first step
+    // ends during the second.
     const held = Promise.withResolvers<ServerResponse>();
-    const server = createServer((_request, response) => held.resolve(response));
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/plain" }).write("o");
+      held.resolve(response);
+    });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const heldUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
@@ -121,12 +136,15 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     recorder.startStep();
     const inFlight = await page.evaluateHandle((url) => {
       const abort = new AbortController();
-      return { abort, held: fetch(url).then((response) => response.text()), waiting: fetch("/api/attente", { signal: abort.signal }).catch(() => "aborted") };
+      const answered = fetch(url);
+      return { abort, answered, held: answered.then((response) => response.text()), waiting: fetch("/api/attente", { signal: abort.signal }).catch(() => "aborted") };
     }, heldUrl);
-    assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 2 });
+    await inFlight.evaluate(({ answered }) => answered.then(() => undefined));
+    const first = await recorder.stopStep();
+    assert.deepEqual([first.requetes.map((r) => [r.url, r.statut]), first.ignorees], [[[heldUrl, 200]], 1]);
 
     recorder.startStep();
-    (await held.promise).writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/plain" }).end("ok");
+    (await held.promise).end("k");
     assert.deepEqual(await inFlight.evaluate(({ abort, held, waiting }) => { abort.abort(); return Promise.all([held, waiting]); }), ["ok", "aborted"]);
     await page.evaluate(() => fetch("/static/app.css").then((response) => response.text()));
     const { requetes, ignorees } = await recorder.stopStep();
@@ -183,7 +201,7 @@ describe("network recorder, on events in any order", () => {
     emit("responseReceivedExtraInfo", { requestId: "doc", statusCode: 302 });
     sent("doc", "https://app.test/new", { type: "Document", redirectHasExtraInfo: true, redirectResponse: response(302, { mimeType: "", encodedDataLength: 150 }) });
     emit("responseReceived", { requestId: "doc", response: response(200, { mimeType: "text/html", fromDiskCache: true }) });
-    emit("dataReceived", { requestId: "doc", dataLength: 700 });
+    emit("dataReceived", { requestId: "doc", dataLength: 700, encodedDataLength: 0 });
     emit("loadingFinished", { requestId: "doc", encodedDataLength: 0 });
     emit("responseReceived", { requestId: "css", response: response(200) });
     emit("loadingFinished", { requestId: "css", encodedDataLength: 150 });
@@ -199,6 +217,23 @@ describe("network recorder, on events in any order", () => {
       ["https://app.test/new", 200, "cache", "text/html", 0, 700],
       ["https://app.test/late.css", 304, "revalidation", "text/css", 150, 0],
     ]);
+  });
+  test("a request answered but never finished is recorded with the bytes received so far", async () => {
+    const { recorder, emit, sent } = await scripted({ quietMs: 10, capMs: 5000 });
+    recorder.startStep();
+    // As Chromium 159 sends them for a fetch whose body the page never reads: the response counts the headers, dataReceived the body.
+    sent("net", "https://app.test/suivi.js", { type: "Fetch" });
+    emit("responseReceived", { requestId: "net", response: response(200, { encodedDataLength: 204 }) });
+    emit("dataReceived", { requestId: "net", dataLength: 777, encodedDataLength: 159 });
+    // The same read from the cache, where response.encodedDataLength is no transfer (fact 1).
+    sent("disk", "https://app.test/app.js", { type: "Fetch" });
+    emit("responseReceived", { requestId: "disk", response: response(200, { encodedDataLength: 370, fromDiskCache: true }) });
+    emit("dataReceived", { requestId: "disk", dataLength: 685, encodedDataLength: 0 });
+    const started = Date.now();
+    const { requetes, ignorees } = await recorder.stopStep();
+    assert.ok(Date.now() - started < 1000);
+    assert.deepEqual([requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes, r.octets_decodes]), ignorees],
+      [[["https://app.test/suivi.js", 200, "reseau", 363, 777], ["https://app.test/app.js", 200, "cache", 0, 685]], 0]);
   });
   test("a failed or unfinished request is counted, and a step leaves no timer behind", async () => {
     const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;

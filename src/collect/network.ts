@@ -20,7 +20,7 @@ type Hop = {
   methode: string; url: string; type_ressource: string;
   // Every responseReceivedExtraInfo status of its requestId, in arrival order (a redirect's hops share the id), and the index of its own.
   statuses: number[]; statusIndex: number;
-  response?: Response; servedFromCache: boolean; decoded: number;
+  response?: Response; servedFromCache: boolean; decoded: number; received: number; // received: dataReceived.encodedDataLength, summed
   end?: "finished" | "failed"; transferred: number;
   redirect?: RawRequest; // a hop that ended in a redirect, whose charge comes from the redirect response
 };
@@ -36,14 +36,16 @@ function charge(hop: Hop, response: Response, statut: number, origine: string, t
   };
 }
 
-/** The charge of a hop that ended, or undefined when it failed, is still open, or never got a response. */
+/** The charge of a hop that got its response, or undefined when it failed or is still waiting for one. */
 function chargeOf(hop: Hop): RawRequest | undefined {
   if (hop.redirect) return hop.redirect;
-  if (hop.end !== "finished" || !hop.response) return undefined;
+  if (hop.end === "failed" || !hop.response) return undefined;
   // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
   const statut = hop.statuses[hop.statusIndex] ?? hop.response.status;
   const origine = statut === 304 ? "revalidation" : hop.servedFromCache || hop.response.fromDiskCache ? "cache" : "reseau";
-  return charge(hop, hop.response, statut, origine, hop.transferred, hop.decoded);
+  // An answer that never finished (a body the page never reads): the bytes received so far, headers then body; none from the cache.
+  const transferred = hop.end === "finished" ? hop.transferred : origine === "cache" ? 0 : hop.response.encodedDataLength + hop.received;
+  return charge(hop, hop.response, statut, origine, transferred, hop.decoded);
 }
 
 export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 } = {}): Promise<NetworkRecorder> {
@@ -78,7 +80,7 @@ export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 
       methode: event.request.method, url: event.request.url,
       type_ressource: event.type !== undefined && RESOURCE_TYPES.includes(event.type) ? event.type : "Other",
       statuses: statusesOf(event.requestId), statusIndex: previous ? previous.statusIndex + (event.redirectHasExtraInfo ? 1 : 0) : 0,
-      servedFromCache: false, decoded: 0, transferred: 0,
+      servedFromCache: false, decoded: 0, received: 0, transferred: 0,
     };
     step.set(event.requestId, hop);
     hops.push(hop);
@@ -86,7 +88,13 @@ export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 
   session.on("Network.responseReceivedExtraInfo", (event) => { statusesOf(event.requestId).push(event.statusCode); });
   session.on("Network.requestServedFromCache", (event) => { const hop = step?.get(event.requestId); if (hop) hop.servedFromCache = true; });
   session.on("Network.responseReceived", (event) => { const hop = step?.get(event.requestId); if (hop) hop.response = event.response; });
-  session.on("Network.dataReceived", (event) => { const hop = step?.get(event.requestId); if (hop) hop.decoded += event.dataLength; });
+  session.on("Network.dataReceived", (event) => {
+    const hop = step?.get(event.requestId);
+    if (hop) {
+      hop.decoded += event.dataLength;
+      hop.received += event.encodedDataLength;
+    }
+  });
   session.on("Network.loadingFinished", (event) => {
     const hop = step?.get(event.requestId);
     if (hop) {
@@ -109,15 +117,15 @@ export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 
         // One timer at a time, and none once resolved.
         const check = () => {
           const now = Date.now();
-          const open = current.some((hop) => hop.end === undefined);
+          const waiting = current.some((hop) => hop.end === undefined && hop.response === undefined); // only a request without its response holds the step
           const quietAt = Math.max(lastEvent, stopped) + quietMs; // quiet counts from the call, so a request the step's action just sent can still show up
-          if (closed || now >= stopped + capMs || (!open && now >= quietAt)) {
+          if (closed || now >= stopped + capMs || (!waiting && now >= quietAt)) {
             step = undefined;
             statuses.clear();
             const requetes = current.map(chargeOf).filter((request) => request !== undefined);
             return resolve({ requetes, ignorees: current.length - requetes.length });
           }
-          setTimeout(check, Math.min(open ? quietMs : quietAt - now, stopped + capMs - now));
+          setTimeout(check, Math.min(waiting ? quietMs : quietAt - now, stopped + capMs - now));
         };
         check();
       });
