@@ -182,11 +182,17 @@ test("the order of the records in the set changes nothing", () => {
     for (let i = 0; i < count; i++) s.requete({ ...A, iteration }, { url: `https://app.test/${i}`, octets_transferes: bytes });
     s.requete({ ...B, iteration }, { statut: iteration === 2 ? 202 : 200 });
   }
-  answer(s, "9.1/declare"); answer(s, "9.2/declare", {}, "2026-01-01");
+  // Two iterations of step c that disagree: an instabilite.
+  s.requete({ parcours: "q", etape: "c", iteration: 1 }, { statut: 500 }); s.requete({ parcours: "q", etape: "c", iteration: 2 });
+  // An expired answer, confirmed: a retained confirmation.
+  answer(s, "9.1/declare"); answer(s, "9.2/declare", {}, "2026-01-01"); confirm(s, "9.2/declare", "conforme");
   const jeu = s.build();
   const reversed = { ...jeu, preuves: [...jeu.preuves].reverse(), releves: [...jeu.releves].reverse() };
   const evaluation = evaluate({ jeu, referentiel, mapping, checks: [stubCheck], outil: "0.1.0" });
+  const exigences = evaluation.criteres.flatMap((c) => c.exigences);
   assert.ok(evaluation.agregats.some((a) => a.instable));
+  assert.ok(exigences.some((e) => e.confirmation?.statut === "retenue"));
+  assert.ok(exigences.some((e) => e.contradictions.some((x) => x.nature === "instabilite")));
   assert.equal(evaluate({ jeu: reversed, referentiel, mapping, checks: [stubCheck], outil: "0.1.0" }).id, evaluation.id);
 });
 test("the requirements are evaluated with the given date and configuration, not only recorded with them", () => {
