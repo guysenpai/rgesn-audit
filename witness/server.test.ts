@@ -33,7 +33,9 @@ for (const [path, status, type, encoding, cache] of routes) {
 for (const [path] of routes.filter(([, , , encoding]) => encoding === "gzip")) {
   test(`GET ${path} is at least halved by the compression`, async () => {
     const response = await get(path);
-    const compressed = Number(response.headers.get("content-length")); // the size on the wire: the body below is already decoded
+    const length = response.headers.get("content-length"); // the size on the wire: the body below is already decoded
+    assert.ok(length !== null, "no content-length: the compressed size cannot be measured"); // Number(null) is 0, which would pass
+    const compressed = Number(length);
     const decoded = (await response.arrayBuffer()).byteLength;
     assert.ok(compressed * 2 <= decoded, `${compressed} bytes compressed, ${decoded} decoded`);
   });
