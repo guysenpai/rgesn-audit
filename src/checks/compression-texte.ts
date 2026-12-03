@@ -2,8 +2,10 @@
 import type { Check } from "./registry.ts";
 import { isControlled, isText, outcomeOf, requestOf } from "./network.ts";
 
+const MOTIF = "texte_non_compresse";
+
 export const compressionTexte: Check = {
-  id: "compression-texte@1", provenance: "mesure", reads: ["reseau.requete"], readsForRemediation: [], motifs: ["texte_non_compresse"], canEstablishConforme: true,
+  id: "compression-texte@1", provenance: "mesure", reads: ["reseau.requete"], readsForRemediation: [], motifs: [MOTIF], canEstablishConforme: true,
   run({ preuves, configuration }) {
     // A response without a body, or read from the cache, has nothing to compress.
     const judged = preuves.filter((evidence) => {
@@ -11,6 +13,6 @@ export const compressionTexte: Check = {
       return isControlled(url, configuration) && isText(type_mime) && origine === "reseau" && octets_decodes > 0;
     });
     const faulty = judged.filter((evidence) => [null, "identity"].includes(requestOf(evidence).encodage));
-    return outcomeOf(judged, faulty, "texte_non_compresse");
+    return outcomeOf(judged, faulty, MOTIF);
   },
 };
