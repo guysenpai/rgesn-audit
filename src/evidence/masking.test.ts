@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout } from "node:timers/promises";
 import { HEADER_WHITELIST, createTokenizer, findCanaries, maskHeaders, maskUrl } from "./masking.ts";
 
 const tokenize = createTokenizer(Buffer.alloc(32, 1));
@@ -170,4 +171,20 @@ test("a hostile segment of 100,000 characters does not make the shapes slow", ()
 });
 test("a canary that holds an escape is still found in the text decoded once", () => {
   assert.deepEqual(findCanaries("?n=a%2520b-canari", ["a%20b-canari"]), [0]);
+});
+
+// Part 2, Task 0: the decoding is bounded. One level encodes every byte of the level below, so that no chain of %25 can collapse it.
+const encodeEveryByte = (text: string) => [...Buffer.from(text, "utf8")].map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`).join("");
+test("a canary encoded five times is found, six times is not", () => {
+  const canary = "camille.martin@temoin.test";
+  let encoded = canary;
+  for (let level = 1; level <= 6; level++) {
+    encoded = encodeEveryByte(encoded);
+    assert.deepEqual(findCanaries(`?e=${encoded}`, [canary]), level <= 5 ? [0] : [], `level ${level}`);
+  }
+});
+test("a text that loses one escape per decoding round is searched without the test timing out", { timeout: 2_000 }, async () => {
+  const hostile = "%4" + "%3".repeat(99_999) + "1"; // 200,001 characters: %4%3%31 → %4%31 → %41 → A
+  assert.deepEqual(findCanaries(`${hostile}?e=camille.martin%40temoin.test`, ["camille.martin@temoin.test", "4821300977"]), [0]);
+  await setTimeout(0); // a timeout cannot stop synchronous code: yielding to the timers lets an expired one fail the test
 });
