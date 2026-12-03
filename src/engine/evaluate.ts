@@ -30,7 +30,8 @@ function provenanceOf(standing: Standing, exigences: readonly RequirementResult[
   return null;
 }
 
-// What the criterion would get if every proposal were confirmed as proposed (refines ADR-001 D4, which did not consider na).
+// The verdict the requirements reach together if every proposal is confirmed as proposed (refines ADR-001 D4, which did not consider na).
+// For a criterion applicable to all, that verdict may be na; what is proposed is still na, and ADR-000 D4 turns it into erreur once confirmed.
 function proposedVerdict(exigences: readonly RequirementResult[]): Verdict {
   if (exigences.some(({ verdict_propose }) => verdict_propose === "non_conforme")) return "non_conforme";
   return exigences.every(({ verdict, verdict_propose }) => (verdict ?? verdict_propose) === "na") ? "na" : "conforme";
