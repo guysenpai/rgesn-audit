@@ -78,11 +78,12 @@ export function maskHeaders(raw: Record<string, string>): Record<string, string>
   return Object.fromEntries(Object.entries(raw).map(([name, value]) => [name.toLowerCase(), value] as const).filter(([name]) => HEADER_WHITELIST.includes(name)));
 }
 
-// Each run of %XX is decoded as UTF-8 when valid, and otherwise byte by byte as Latin-1: never throws, whatever the text.
+// Each run of %XX is decoded as UTF-8 when valid, and otherwise left as written or read byte by byte as Latin-1: never throws, whatever the text.
 // A chain %2525…41 is one escape encoded once per 25: it is collapsed to %41 first, or each round would peel one 25 off a long chain.
+const asWritten = (run: string) => run;
 const latin1 = (run: string) => run.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
-const decodeRuns = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? latin1(run));
-const decodeOnce = (text: string) => decodeRuns(text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%"));
+const decodeRuns = (text: string, invalid: (run: string) => string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? invalid(run));
+const decodeOnce = (text: string) => decodeRuns(text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%"), latin1);
 
 // A bound, not "until it stops changing": a text such as %4%3%3…%31 loses one escape per round, and its cost would grow with the
 // square of its length. A canary encoded more times than this is not found.
@@ -93,17 +94,34 @@ function decodeRepeatedly(text: string): string {
   return current;
 }
 
-const NORMAL_FORMS = ["NFC", "NFD"] as const;
+// As written too: a combining mark after a canary composes with its last letter, or reorders, in either normal form.
+const NORMALIZATIONS: readonly ((text: string) => string)[] = [(text) => text, (text) => text.normalize("NFC"), (text) => text.normalize("NFD")];
+
+// null when the text has no UTF-8 form (a lone surrogate).
+function encode(text: string): string | null {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Indexes of the canaries that appear in the text, in any case and either Unicode normal form: as written, percent-decoded once
- * (a canary may hold an escape itself), percent-decoded five times (a chain %2525…41 is one round), and each decoding with + read as a space.
+ * Indexes of the canaries that appear in the text, in any case, as written or in either Unicode normal form: the text as written,
+ * percent-decoded once (an invalid run left as written or read as Latin-1: a canary may hold an escape itself), percent-decoded five
+ * times (a chain %2525…41 is one round), and each decoding with + read as a space. The canary percent-encoded is also looked up in the
+ * text as written: an invalid escape next to it spoils the decoding of its run. What an earlier version found, this one finds:
+ * masking.test.ts holds those versions.
  */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
-  const forms = [text, ...[decodeRuns(text), decodeRepeatedly(text)].flatMap((decoded) => [decoded, decoded.replaceAll("+", " ")])].map((form) => form.toLowerCase());
-  const haystacks = NORMAL_FORMS.map((normal) => forms.map((form) => form.normalize(normal)));
+  const decoded = [decodeRuns(text, asWritten), decodeRuns(text, latin1), decodeRepeatedly(text)];
+  const forms = [text, ...decoded.flatMap((form) => [form, form.replaceAll("+", " ")])].map((form) => form.toLowerCase());
+  const haystacks = NORMALIZATIONS.map((normalize) => forms.map(normalize));
   return canaries.flatMap((canary, index) => {
     const needle = canary.toLowerCase();
-    return NORMAL_FORMS.some((normal, rank) => haystacks[rank]!.some((haystack) => haystack.includes(needle.normalize(normal)))) ? [index] : [];
+    const encoded = encode(canary)?.toLowerCase();
+    const found = NORMALIZATIONS.some((normalize, rank) => haystacks[rank]!.some((haystack) => haystack.includes(normalize(needle))))
+      || (encoded !== undefined && [encoded, encoded.replaceAll("%20", "+")].some((form) => forms[0]!.includes(form)));
+    return found ? [index] : [];
   });
 }

@@ -188,3 +188,101 @@ test("a text that loses one escape per decoding round is searched without the te
   assert.deepEqual(findCanaries(`${hostile}?e=camille.martin%40temoin.test`, ["camille.martin@temoin.test", "4821300977"]), [0]);
   await setTimeout(0); // a timeout cannot stop synchronous code: yielding to the timers lets an expired one fail the test
 });
+
+// Part 2, Task 0: whatever an earlier version of the search found, this one finds. Each rewrite lost a spelling, so the earlier ways
+// of searching are copied here from the history of masking.ts, as oracles, and kept in this file only.
+const decodeOrNull = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+};
+const EARLIER_SEARCHES: Record<string, (text: string, canaries: readonly string[]) => number[]> = {
+  // 5b1f7e3: the canary as written, percent-encoded, or form-encoded, looked up in the text as written.
+  "5b1f7e3": (text, canaries) => {
+    const haystack = text.toLowerCase();
+    return canaries.flatMap((canary, index) => {
+      const encoded = encodeURIComponent(canary).toLowerCase();
+      return [canary.toLowerCase(), encoded, encoded.replaceAll("%20", "+")].some((form) => haystack.includes(form)) ? [index] : [];
+    });
+  },
+  // ea93897, the version before 23bb71f: the text as written and decoded once, a run that is not UTF-8 left as written, no normalization.
+  "ea93897": (text, canaries) => {
+    const decoded = text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decodeOrNull(run) ?? run);
+    const haystacks = [text, decoded, decoded.replaceAll("+", " ")].map((form) => form.toLowerCase());
+    return canaries.flatMap((canary, index) => (haystacks.some((haystack) => haystack.includes(canary.toLowerCase())) ? [index] : []));
+  },
+  // d6483ab, the search before this task (it contains 23bb71f): decoded once with an invalid run read as Latin-1, and decoded until it
+  // stops changing, compared in NFC and NFD. Its unbounded decoding is the one loss allowed (point 1): no row of the table needs more than five rounds.
+  "d6483ab": (text, canaries) => {
+    const latin1 = (run: string) => run.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+    const decodeRuns = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decodeOrNull(run) ?? latin1(run));
+    const decodeOnce = (text: string) => decodeRuns(text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%"));
+    let fully = text;
+    for (let next = decodeOnce(fully); next !== fully; next = decodeOnce(fully)) fully = next;
+    const forms = [text, ...[decodeRuns(text), fully].flatMap((decoded) => [decoded, decoded.replaceAll("+", " ")])].map((form) => form.toLowerCase());
+    return canaries.flatMap((canary, index) =>
+      (["NFC", "NFD"] as const).some((normal) => forms.some((form) => form.normalize(normal).includes(canary.toLowerCase().normalize(normal)))) ? [index] : []);
+  },
+};
+// An earlier search that threw (encodeURIComponent on a lone surrogate) found nothing.
+const foundBefore = (search: (text: string, canaries: readonly string[]) => number[], text: string, canary: string) => {
+  try {
+    return search(text, [canary]).length > 0;
+  } catch {
+    return false;
+  }
+};
+
+const encodeOrSelf = (text: string) => (text.isWellFormed() ? encodeURIComponent(text) : text);
+const latin1Escapes = (text: string) => [...text].map((char) => (char === " " || (char > "\u007f" && char <= "\u00ff") ? `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}` : char)).join("");
+const SPELLINGS: readonly ((canary: string) => string)[] = [
+  (canary) => canary,
+  (canary) => canary.toUpperCase(),
+  (canary) => [...canary].map((char, rank) => (rank % 2 === 0 ? char.toUpperCase() : char.toLowerCase())).join(""),
+  (canary) => canary.normalize("NFC"),
+  (canary) => canary.normalize("NFD"),
+  (canary) => encodeOrSelf(canary),
+  (canary) => encodeOrSelf(canary).replace(/%[0-9A-F]{2}/g, (escape) => escape.toLowerCase()),
+  (canary) => encodeOrSelf(canary).replaceAll("%20", "+"),
+  (canary) => encodeOrSelf(canary.normalize("NFD")),
+  (canary) => encodeOrSelf(encodeOrSelf(canary)),
+  (canary) => encodeOrSelf(encodeOrSelf(encodeOrSelf(canary))),
+  (canary) => encodeEveryByte(canary),
+  (canary) => encodeEveryByte(encodeEveryByte(canary)),
+  (canary) => latin1Escapes(canary),
+  (canary) => JSON.stringify(canary).slice(1, -1),
+];
+// Every loss so far was at a boundary: invalid or cut escapes, a lone %, combining marks, before and after the canary.
+const BEFORE = ["", "?n=", "%", "%FF", "%C3", "%E0%A4", "x\u0301", "\u0323", "+"];
+const AFTER = ["", "&x=1", "%", "%2", "%FF", "%C3", "%C3%A", "%E0%A4", "\u0301", "\u0323", "+"];
+const PLAIN_CANARIES = ["camille.martin@temoin.test", "Zo\u00e9", "Zo\u00e9-Martin", "Zoe\u0301-Martin", "\u00c9lodie Dupont", "Camille Martin", "O'Brien-Smith",
+  "4821300977", "a%20b-canari", "x%FFy z", "Ann \"Zo\u00e9\" Lee", "back\\slash-canari", "\ud800"];
+// The kernel also searches each canary as JSON writes it, a quote or a backslash escaped.
+const TABLE_CANARIES = [...PLAIN_CANARIES, ...PLAIN_CANARIES.map((canary) => JSON.stringify(canary).slice(1, -1)).filter((form) => !PLAIN_CANARIES.includes(form))];
+// The cases written elsewhere in this file, and the two of the brief.
+const WRITTEN_CASES: readonly [string, readonly string[]][] = [
+  ["…/salaries/Camille-Martin?e=camille.martin%40temoin.test", ["4821300977", "camille-martin", "camille.martin@temoin.test"]],
+  ["?nom=Camille+Martin&x=1", ["Camille Martin", "Jean Dupont"]], ["?n=O%27Brien", ["O'Brien"]], ["?n=zo%c3%a9-martin", ["Zo\u00e9-Martin"]],
+  ["?a=100%&b=%E0%A4%A&n=O%27Brien", ["O'Brien", "Jean"]], ["abc", ["\ud800", "abc"]], ["?n=Zo%E9-Martin", ["Zo\u00e9-Martin", "Jean-Dupont"]],
+  ["?a=%E0%A4&n=O%27Brien", ["O'Brien"]], ["?e=camille.martin%2540temoin.test", ["camille.martin@temoin.test"]], ["?n=Camille%252BMartin", ["Camille Martin"]],
+  ["?n=Zoe\u0301-Martin", ["Zo\u00e9-Martin"]], ["?n=Zo\u00e9-Martin", ["Zoe\u0301-Martin"]], ["?n=Zoe%CC%81-Martin", ["Zo\u00e9-Martin"]],
+  ["?n=a%2520b-canari", ["a%20b-canari"]], ["Zo\u00e9\u0323-x", ["Zo\u00e9"]], ["x%FFy%20z", ["x%FFy z"]],
+];
+
+test("the search finds every spelling that an earlier version of it found, and never throws", () => {
+  const rows: [string, string][] = WRITTEN_CASES.flatMap(([text, canaries]) => canaries.map((canary): [string, string] => [text, canary]));
+  for (const canary of TABLE_CANARIES) for (const spell of SPELLINGS) for (const before of BEFORE) for (const after of AFTER) rows.push([before + spell(canary) + after, canary]);
+  const missed = rows.flatMap(([text, canary]) => {
+    const lostFrom = Object.keys(EARLIER_SEARCHES).filter((version) => foundBefore(EARLIER_SEARCHES[version]!, text, canary));
+    return lostFrom.length > 0 && findCanaries(text, [canary]).length === 0 ? [`${JSON.stringify(text)} ${JSON.stringify(canary)} (found by ${lostFrom.join(", ")})`] : [];
+  });
+  assert.ok(rows.length > 19_000, `${rows.length} rows`);  assert.deepEqual(missed.slice(0, 20), [], `${missed.length} of ${rows.length} rows missed`);
+});
+test("the spellings that the rewrites lost are found again", () => {
+  assert.deepEqual(findCanaries("Zo\u00e9\u0323-x", ["Zo\u00e9"]), [0]); // followed by a combining mark that composes and reorders
+  assert.deepEqual(findCanaries("x%FFy%20z", ["x%FFy z"]), [0]); // holds an escape that is not UTF-8, while another part is encoded
+  assert.deepEqual(findCanaries("?n=Zo%C3%A9%C3%A", ["Zo\u00e9"]), [0]); // encoded, then cut in the middle of the next character
+  assert.deepEqual(findCanaries("?n=%FF%C3%89lodie%20Dupont", ["\u00c9lodie Dupont"]), [0]); // encoded, right after a byte that is not UTF-8
+});
