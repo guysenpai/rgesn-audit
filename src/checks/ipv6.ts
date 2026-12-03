@@ -9,10 +9,10 @@ export const ipv6: Check = {
   id: "ipv6@1", provenance: "mesure", reads: ["reseau.requete", "hote.dns"], readsForRemediation: [], motifs: [NO_IPV6, UNTESTED], canEstablishConforme: false,
   run({ preuves }) {
     const requests = ofType(preuves, "reseau.requete");
-    const hosts = new Set(requests.map((evidence) => hostOf(requestOf(evidence).url)));
-    const proofs = [...hosts].map((hote) => ({ hote, found: dnsProofsOf(preuves, hote) }));
-    const faulty = proofs.filter(({ found }) => found.some(({ adresses_ipv6 }) => adresses_ipv6 === 0));
-    const outcome = concludeOf([...requests, ...proofs.flatMap(({ found }) => found.map(({ evidence }) => evidence))], faulty.map(({ hote }) => ({ code: NO_IPV6, sujet: hote })));
+    const hosts = [...new Set(requests.map((evidence) => hostOf(requestOf(evidence).url)))];
+    const proofs = hosts.flatMap((hote) => dnsProofsOf(preuves, hote));
+    const withoutIpv6 = new Set(proofs.filter(({ adresses_ipv6 }) => adresses_ipv6 === 0).map(({ hote }) => hote));
+    const outcome = concludeOf([...requests, ...proofs.map(({ evidence }) => evidence)], [...withoutIpv6].map((sujet) => ({ code: NO_IPV6, sujet })));
     // An AAAA record does not show that the service works with IPv4 off (ADR-002 D4): conforme stays a proposal.
     return outcome.issue === "conforme" ? { ...outcome, force: "propose", motifs: [{ code: UNTESTED, sujet: null }] } : outcome;
   },
