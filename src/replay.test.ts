@@ -225,7 +225,7 @@ test("a date that is not real writes nothing", async () => {
   assert.deepEqual(readdirSync(sortie), ["jeux"]);
 });
 test("run as the entry point, the command exits with the code of main; imported, it runs nothing", () => {
-  const cli = fileURLToPath(new URL("./cli.ts", import.meta.url));
+  const cli = fileURLToPath(new URL("./constat.ts", import.meta.url)); // the entry file (final wave, C6)
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
   const done = spawnSync(process.execPath, [cli, "rejouer", "--jeu", jeu, "--sortie", sortie], { encoding: "utf8" });

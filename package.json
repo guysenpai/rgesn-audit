@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24.2"
+    "node": ">=24"
   },
   "scripts": {
-    "constat": "node src/cli.ts",
+    "constat": "node src/constat.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
     "extract:referential": "node scripts/referential/extract.ts",
