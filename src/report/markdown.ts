@@ -127,7 +127,7 @@ function findingLines(finding: Finding, iterations: number): string[] {
 
 // The discarded finding comes first: "a declared answer says conforme, the measure says non conforme".
 function contradictionLine({ nature, retenu, ecarte }: Contradiction, { findings }: Context): string {
-  if (nature === "instabilite") return "- Instabilité : les itérations de cette étape ne donnent pas le même résultat. Le résultat non conforme est retenu.";
+  if (nature === "instabilite") return "- Instabilité : les itérations d'au moins une étape ne donnent pas le même résultat. Le résultat non conforme est retenu.";
   if (nature === "proposition_contredite") return "- La confirmation contredit la proposition de Constat.";
   const kept = required(findings.get(retenu), `finding ${retenu} is not in the evaluation`);
   const dropped = required(findings.get(ecarte), `finding ${ecarte} is not in the evaluation`);

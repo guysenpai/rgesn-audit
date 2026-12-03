@@ -147,7 +147,7 @@ test("iterations: the bullet names its iteration, the subjects are sorted and sa
     "#### 3.3/https : non conforme (mesure)", "", `> ${citationOf("3.3/https")}`, "",
     "- Parcours `p`, étape `a`, profil `chromium-froid`, itération 1 : requête en HTTP",
     "  - ``GET http://app.test/a`b``", "  - `GET http://app.test/z`",
-    "- Instabilité : les itérations de cette étape ne donnent pas le même résultat. Le résultat non conforme est retenu.", "",
+    "- Instabilité : les itérations d'au moins une étape ne donnent pas le même résultat. Le résultat non conforme est retenu.", "",
     "**Remédiation.** Servir ces ressources en HTTPS.", "",
   ].join("\n"));
 });
@@ -165,7 +165,7 @@ test("identical contradiction bullets of a requirement are printed once, in the 
   assert.equal(evaluation.criteres.flatMap(({ exigences }) => exigences).find(({ exigence }) => exigence === "3.3/https")!.contradictions.length, 4);
   const told = requirementSection(text, "3.3/https").split("\n").filter((line) => line.startsWith("- Instabilité") || line.startsWith("- Contradiction"));
   assert.deepEqual(told, [
-    "- Instabilité : les itérations de cette étape ne donnent pas le même résultat. Le résultat non conforme est retenu.",
+    "- Instabilité : les itérations d'au moins une étape ne donnent pas le même résultat. Le résultat non conforme est retenu.",
     "- Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue.",
   ]);
 });
