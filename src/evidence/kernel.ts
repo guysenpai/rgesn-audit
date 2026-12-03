@@ -169,6 +169,15 @@ export function openSet(options: KernelOptions): SetWriter {
     ended = true; // first: a removal that fails must not leave the set usable
     rmSync(dir, { recursive: true, force: true }); // after close the working directory is gone: a closed set is never touched
   };
+  // A close that fails ends the set. A removal that fails too must not hide why (a canary leak above all): it becomes the cause.
+  const fail = (error: Error): never => {
+    try {
+      abort();
+    } catch (removal) {
+      error.cause = removal;
+    }
+    throw error;
+  };
 
   return {
     writePlan(input) {
@@ -268,10 +277,7 @@ export function openSet(options: KernelOptions): SetWriter {
       const evidence = [...written.values()];
       for (const releve of releves.values()) {
         const error = miscount(releve, evidence);
-        if (error !== undefined) {
-          abort();
-          throw error;
-        }
+        if (error !== undefined) fail(error);
       }
       const index: Index = {
         schema: SCHEMA, plan: state.plan.id, contextes: [state.context.id],
@@ -279,10 +285,7 @@ export function openSet(options: KernelOptions): SetWriter {
       };
       const indexLine = line(index);
       const leak = findLeak((file) => (file === FILES.index ? indexLine : readFileSync(join(dir, file), "utf8")), canaries);
-      if (leak !== undefined) {
-        abort();
-        throw leak;
-      }
+      if (leak !== undefined) fail(leak);
       // Written once the search is over: an index.json on disk means the set passed it.
       writeFileSync(join(dir, FILES.index), indexLine);
       const id = hashOf(index);

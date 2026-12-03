@@ -661,6 +661,19 @@ test("an evidence refused by the kernel is an EvidenceRefused that carries its t
   assert.equal(readSet(set.close().directory).jeu.preuves.length, 1);
 });
 
+// Final wave, A7.
+test("a canary leak is still the error when the working directory cannot be removed", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+  const { directory, set } = write({ canaries: ["camille-martin"], urls: ["https://app.test/x/camille-martin"] });
+  const sets = join(directory, "jeux");
+  chmodSync(sets, 0o500); // the working directory cannot be removed from a read-only parent
+  try {
+    assert.throws(() => set.close(), (error: unknown) => error instanceof CanaryLeak && error.cause instanceof Error && "code" in error.cause && error.cause.code === "EACCES");
+  } finally {
+    chmodSync(sets, 0o700);
+  }
+  assert.throws(() => set.close(), /set is closed or aborted/);
+});
+
 test("an unknown evidence type is ignored with a warning", () => {
   const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["x.y", "x.y"]));
   assert.equal(jeu.preuves.length, 0);
