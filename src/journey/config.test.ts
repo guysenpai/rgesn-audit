@@ -116,12 +116,19 @@ test("a refusal says where and why, never what was written", () => {
   for (const [value, put] of written) assert.throws(broken((c) => put(c, value)), (error: Error) => !error.message.includes(value) && !error.message.includes("marker"));
 });
 
-test("loadConfig refuses a file whose default export is not a valid description", async (t) => {
+test("loadConfig names the file in front of what is wrong with its description", async (t) => {
   const directory = scratch(t);
-  writeFileSync(join(directory, "typo.config.ts"), 'export default { url: "https://app.test", parcours: [] };\n');
-  await assert.rejects(loadConfig(join(directory, "typo.config.ts")), (error: Error) => /^parcours: /.test(error.message));
-  writeFileSync(join(directory, "nothing.config.ts"), "export const config = {};\n");
-  await assert.rejects(loadConfig(join(directory, "nothing.config.ts")), (error: Error) => /^expected an object/.test(error.message));
+  const typo = join(directory, "typo.config.ts");
+  writeFileSync(typo, 'export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }, { id: "Liste", run: async () => {} }] }] };\n');
+  await assert.rejects(loadConfig(typo), (error: Error) => error.message.startsWith(`${typo}: parcours[0].etapes[1].id: `));
+  const undefinedExport = join(directory, "undefined.config.ts");
+  writeFileSync(undefinedExport, "export default undefined;\n");
+  await assert.rejects(loadConfig(undefinedExport), (error: Error) => error.message === `${undefinedExport}: expected an object`);
+});
+test("loadConfig says that a file has no default export", async (t) => {
+  const nothing = join(scratch(t), "nothing.config.ts");
+  writeFileSync(nothing, "export const config = {};\n");
+  await assert.rejects(loadConfig(nothing), (error: Error) => error.message === `no default export in ${nothing}`);
 });
 test("loadConfig reads the declarations next to the configuration file, wherever it is run from", async (t) => {
   const directory = scratch(t);

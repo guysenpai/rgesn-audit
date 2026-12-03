@@ -107,7 +107,14 @@ function readIfPresent(file: string): string | null {
 /** Imports the default export of a config file. `yaml` is the text of the declarations file, null when the default file does not exist. */
 export async function loadConfig(path: string): Promise<{ config: AuditConfig; yaml: string | null }> {
   const file = resolve(path);
-  const config = defineAudit((await import(pathToFileURL(file).href)).default); // what the file exports is checked, whatever it is
+  const imported = await import(pathToFileURL(file).href);
+  if (!("default" in imported)) throw new Error(`no default export in ${path}`);
+  let config: AuditConfig;
+  try {
+    config = defineAudit(imported.default); // what the file exports is checked, whatever it is
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); // which file is wrong
+  }
   const declarations = resolve(dirname(file), config.declarations ?? DEFAULT_DECLARATIONS);
   const yaml = readIfPresent(declarations);
   if (yaml === null && config.declarations !== undefined) throw new Error(`declarations: no file at ${declarations}`);
