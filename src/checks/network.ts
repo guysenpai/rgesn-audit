@@ -53,12 +53,22 @@ export function tlsOf({ id, charge }: Evidence): TlsFields {
   return { hote, port, protocole };
 }
 
-/** Every evidence of that type about a host. The hote relevé was ok, so there is one at least; none is a defect of the set, not a finding. */
-export function proofsOf(preuves: readonly Evidence[], type: "hote.dns" | "hote.tls", about: string, isAbout: (evidence: Evidence) => boolean): Evidence[] {
-  const found = ofType(preuves, type).filter(isAbout);
+/** A host evidence with its fields read. */
+export type Proof<Fields> = Fields & { evidence: Evidence };
+
+// The hote relevé was ok, so there is one evidence about the host at least; none is a defect of the set, not a finding.
+function proofsOf<Fields extends object>(preuves: readonly Evidence[], type: string, about: string, read: (evidence: Evidence) => Fields, isAbout: (fields: Fields) => boolean): Proof<Fields>[] {
+  const found = ofType(preuves, type).map((evidence) => ({ ...read(evidence), evidence })).filter(isAbout);
   if (found.length === 0) throw new Error(`no ${type} evidence for ${about}`);
   return found;
 }
+
+/** Every hote.dns evidence about that host. */
+export const dnsProofsOf = (preuves: readonly Evidence[], hote: string): Proof<DnsFields>[] => proofsOf(preuves, "hote.dns", hote, dnsOf, (dns) => dns.hote === hote);
+
+/** Every hote.tls evidence about that host and that port. */
+export const tlsProofsOf = (preuves: readonly Evidence[], hote: string, port: number): Proof<TlsFields>[] =>
+  proofsOf(preuves, "hote.tls", `${hote}:${port}`, tlsOf, (tls) => tls.hote === hote && tls.port === port);
 
 /** The conclusion from what a check read and the reasons it found: any reason is non_conforme, nothing read is sans_objet. Always established: the check measured it. */
 export function concludeOf(read: readonly Evidence[], motifs: Motif[]): CheckOutcome {

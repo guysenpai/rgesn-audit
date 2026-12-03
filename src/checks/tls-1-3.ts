@@ -2,7 +2,7 @@
 import type { Motif } from "../engine/types.ts";
 import type { Evidence } from "../evidence/records.ts";
 import type { Check } from "./registry.ts";
-import { concludeOf, ofType, originOf, proofsOf, requestOf, tlsOf } from "./network.ts";
+import { concludeOf, ofType, originOf, requestOf, tlsProofsOf } from "./network.ts";
 
 const NO_TLS = "origine_sans_tls";
 const NOT_TLS_1_3 = "tls_1_3_non_negocie";
@@ -23,9 +23,9 @@ export const tls13: Check = {
         motifs.push({ code: NO_TLS, sujet: key });
         continue;
       }
-      const found = proofsOf(preuves, "hote.tls", `${hote}:${port}`, (evidence) => tlsOf(evidence).hote === hote && tlsOf(evidence).port === port);
-      proofs.push(...found);
-      if (found.some((proof) => tlsOf(proof).protocole !== "TLSv1.3")) motifs.push({ code: NOT_TLS_1_3, sujet: `${hote}:${port}` });
+      const found = tlsProofsOf(preuves, hote, port);
+      proofs.push(...found.map(({ evidence }) => evidence));
+      if (found.some(({ protocole }) => protocole !== "TLSv1.3")) motifs.push({ code: NOT_TLS_1_3, sujet: `${hote}:${port}` });
     }
     return concludeOf([...requests, ...proofs], motifs);
   },
