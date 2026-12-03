@@ -300,3 +300,53 @@ test("a path that goes up after a link is where the files really go, and the set
   assert.ok(!existsSync(join(dirname(jeu), "stray")));
   assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
 });
+
+// Final wave, C7: a third party and TLS evidence, end to end. The application app.test is https, compressed, cached, on TLS 1.3 with
+// IPv6; the third party cdn.test serves an uncompressed script, downloaded again on a new access, over TLS 1.2 without IPv6. It also
+// serves one image in clear: 3.3/https cites https@1 only, which a third party all in https cannot fail.
+function writeThirdPartySet(sortie: string) {
+  const set = openSet({ directory: sortie, now: () => new Date("2026-12-02T10:00:00.000Z"), tokenKey: Buffer.alloc(32, 1) });
+  const profils = ["chromium-froid", "chromium-chaud"];
+  set.writePlan({ profils: profils.map((nom) => ({ nom, navigateur: "chromium", session: nom === "chromium-chaud" ? "chaude" : "froide" })), iterations: 1,
+    parcours: [{ id: "consulter", critique: true, etapes: [{ id: "accueil", definition: "sha256:" + "0".repeat(64) }] }] });
+  set.writeContext({ debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1, hote: 1 },
+    navigateur: { nom: "chromium", version: "147" }, environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: 0 } });
+  const request = (url: string, charge: Record<string, unknown> = {}) => ({ methode: "GET", url, type_ressource: "Script", statut: 200, protocole: "h2",
+    type_mime: "text/javascript", encodage: "br", origine: "reseau", octets_transferes: 500, octets_decodes: 2000, entetes: {}, ...charge });
+  const perimetre = { niveau: "etape", parcours: "consulter", etape: "accueil" } as const;
+  for (const profil of profils) {
+    const warm = profil === "chromium-chaud";
+    const requests = [
+      request("https://app.test/", { type_ressource: "Document", type_mime: "text/html" }),
+      request("https://app.test/static/app.js", warm ? { origine: "cache", octets_transferes: 0 } : {}),
+      request("https://cdn.test/lib.js", { encodage: null }), // re-downloaded on the warm profile too
+      request("http://cdn.test/pixel.gif", { type_ressource: "Image", type_mime: "image/gif", encodage: null }),
+    ];
+    requests.forEach((charge, index) => set.emit({ type: "reseau.requete", perimetre, coord: { profil, passe: "mesure", iteration: 1, seq: index + 1 }, charge }));
+    set.record({ collecteur: "reseau", version: 1, coord: { profil, passe: "mesure", iteration: 1 }, perimetre, statut: "ok", preuves: requests.length, ignorees: 0 });
+    const hosts = [
+      { type: "hote.dns", charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 1 } }, { type: "hote.dns", charge: { hote: "cdn.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } },
+      { type: "hote.tls", charge: { hote: "app.test", port: 443, protocole: "TLSv1.3" } }, { type: "hote.tls", charge: { hote: "cdn.test", port: 443, protocole: "TLSv1.2" } },
+    ];
+    hosts.forEach(({ type, charge }, index) => set.emit({ type, perimetre: { niveau: "service" }, coord: { profil, passe: "mesure", iteration: null, seq: index + 1 }, charge }));
+    set.record({ collecteur: "hote", version: 1, coord: { profil, passe: "mesure", iteration: null }, perimetre: { niveau: "service" }, statut: "ok", preuves: hosts.length, ignorees: 0 });
+  }
+  return set.close();
+}
+test("a third party fails the protocols of 3.3 with its own motifs, and neither the cache of 6.2 nor the compression of 6.3", () => {
+  const sortie = inTmp();
+  const { evaluation } = replay({ jeu: writeThirdPartySet(sortie).directory, sortie });
+  const results = new Map(evaluation.criteres.flatMap((c) => c.exigences).map((e) => [e.exigence, e]));
+  const motifsOf = (exigence: string) => evaluation.constats.filter((c) => c.exigence === exigence && c.issue === "non_conforme").flatMap((c) => c.motifs.map((m) => `${m.code} ${m.sujet}`));
+  for (const exigence of ["6.2/cache-navigateur", "6.3/compression-texte"]) {
+    const result = results.get(exigence)!;
+    assert.deepEqual([result.etat, result.verdict, result.provenance], ["evalue", "conforme", "mesure"], exigence);
+  }
+  for (const exigence of ["3.3/ipv6", "3.3/https", "3.3/tls-1-3"]) {
+    const result = results.get(exigence)!;
+    assert.deepEqual([result.etat, result.verdict, result.provenance], ["evalue", "non_conforme", "mesure"], exigence);
+  }
+  assert.deepEqual([...new Set(motifsOf("3.3/ipv6"))], ["hote_sans_ipv6 cdn.test"]);
+  assert.deepEqual([...new Set(motifsOf("3.3/https"))], ["requete_en_http GET http://cdn.test/pixel.gif"]);
+  assert.deepEqual([...new Set(motifsOf("3.3/tls-1-3"))].sort(), ["origine_sans_tls http://cdn.test:80", "tls_1_3_non_negocie cdn.test:443"]);
+});
