@@ -14,7 +14,7 @@ const mapping: Mapping = { rgesn: "rgesn@2024", mapping_rev: 2, retires: [], a_d
 const A = { parcours: "p", etape: "a" }, B = { parcours: "p", etape: "b" };
 const run = (s: ReturnType<typeof makeSet>, overrides = {}) => evaluate({ jeu: s.build(), referentiel, mapping, checks: [stubCheck], outil: "0.1.0", ...overrides });
 const answer = (s: ReturnType<typeof makeSet>, exigence: string, charge = {}, expire = "2027-01-01") => s.declaration("declaration.reponse", { exigence, ...charge }, expire);
-const states = (s: ReturnType<typeof makeSet>) => run(s).criteres.map((c) => [c.id, c.etat, c.verdict ?? c.verdict_propose, c.provenance]);
+const states = (s: ReturnType<typeof makeSet>, overrides = {}) => run(s, overrides).criteres.map((c) => [c.id, c.etat, c.verdict ?? c.verdict_propose, c.provenance]);
 
 test("the worst requirement decides, and a criterion not yet split is non_evalue", () => {
   const s = makeSet(); s.relevesOk(); s.requete(A); s.requete(B); answer(s, "9.2/declare");
@@ -39,16 +39,18 @@ test("indicators are integer fractions, the score in quarter points", () => {
     couverture_automatique: { numerateur: 0, denominateur: 3 }, score: { numerateur: 11, denominateur: 15 } });
 });
 test("a criterion that is na leaves the calculation; na on a criterion applicable to all is an error", () => {
-  const na = (s: ReturnType<typeof makeSet>, exigence: string, index: number) => {
-    const fingerprint = run(s).criteres[index]!.exigences.find((e) => e.exigence === exigence)!.empreinte_proposition;
+  // Only a proposed na may be confirmed na (final wave, B2): the criteria confirmed na here have only measured requirements with nothing to judge.
+  const measured = (id: string): Mapping => ({ ...mapping, exigences: { ...mapping.exigences, [id]: [requirement(`${id}/stub`, { nature: "mesure", maille: "etape", checks: ["stub@1"] })] } });
+  const na = (s: ReturnType<typeof makeSet>, exigence: string, index: number, overrides: { mapping: Mapping }) => {
+    const fingerprint = run(s, overrides).criteres[index]!.exigences.find((e) => e.exigence === exigence)!.empreinte_proposition;
     s.declaration("declaration.confirmation", { exigence, decision: "na", proposition: fingerprint }, "2027-01-01");
   };
-  const s = makeSet(); s.relevesOk(); answer(s, "9.1/declare", {}, "2026-01-01"); answer(s, "9.2/declare");
-  na(s, "9.1/stub", 0); na(s, "9.1/declare", 0);
-  assert.deepEqual(states(s)[0], ["9.1", "evalue", "na", "declaration"]);
-  assert.deepEqual(run(s).indicateurs.score, { numerateur: 5, denominateur: 9 });
-  const t = makeSet(); answer(t, "9.2/declare", {}, "2026-01-01"); na(t, "9.2/declare", 1);
-  assert.deepEqual(states(t)[1], ["9.2", "erreur", null, null]);
+  const s = makeSet(); s.relevesOk(); answer(s, "9.2/declare");
+  na(s, "9.1/stub", 0, { mapping: measured("9.1") });
+  assert.deepEqual(states(s, { mapping: measured("9.1") })[0], ["9.1", "evalue", "na", "declaration"]);
+  assert.deepEqual(run(s, { mapping: measured("9.1") }).indicateurs.score, { numerateur: 5, denominateur: 9 });
+  const t = makeSet(); t.relevesOk(); na(t, "9.2/stub", 1, { mapping: measured("9.2") });
+  assert.deepEqual(states(t, { mapping: measured("9.2") })[1], ["9.2", "erreur", null, null]);
 });
 test("aggregates: counts per iteration, low median, instability", () => {
   const s = makeSet({ iterations: 3 }); s.relevesOk();
@@ -80,8 +82,8 @@ test("a set with two contexts is refused", () => {
 
 // Beyond the brief's examples: one test per stated rule they leave open, and the two decisions added at dispatch.
 
-const confirm = (s: ReturnType<typeof makeSet>, exigence: string, decision: string) => {
-  const proposition = run(s).criteres.flatMap((c) => c.exigences).find((e) => e.exigence === exigence)!.empreinte_proposition;
+const confirm = (s: ReturnType<typeof makeSet>, exigence: string, decision: string, overrides = {}) => {
+  const proposition = run(s, overrides).criteres.flatMap((c) => c.exigences).find((e) => e.exigence === exigence)!.empreinte_proposition;
   s.declaration("declaration.confirmation", { exigence, decision, proposition }, "2027-01-01");
 };
 
@@ -104,9 +106,12 @@ test("a criterion proposes non_conforme when one of its requirements does", () =
   assert.deepEqual(states(s)[0], ["9.1", "a_confirmer", "non_conforme", null]);
 });
 test("a criterion proposes what confirming every proposal would give: na when every requirement is na, established or proposed", () => {
-  // 9.1/stub has nothing to judge and proposes na; 9.1/declare is confirmed na.
-  const s = makeSet(); s.relevesOk(); answer(s, "9.1/declare", {}, "2026-01-01"); confirm(s, "9.1/declare", "na");
-  assert.deepEqual(states(s)[0], ["9.1", "a_confirmer", "na", null]);
+  // 9.1/stub has nothing to judge and proposes na; 9.1/autre has nothing to judge either and is confirmed na. Only a proposed na
+  // may be confirmed na (final wave, B2), so the requirement established na is a measured one.
+  const twoMeasured = { ...mapping, exigences: { ...mapping.exigences, "9.1": ["9.1/stub", "9.1/autre"].map((id) => requirement(id, { nature: "mesure", maille: "etape", checks: ["stub@1"] })) } };
+  const s = makeSet(); s.relevesOk(); confirm(s, "9.1/autre", "na", { mapping: twoMeasured });
+  assert.deepEqual(run(s, { mapping: twoMeasured }).criteres[0]!.exigences.map((e) => [e.exigence, e.etat, e.verdict ?? e.verdict_propose]), [["9.1/stub", "a_confirmer", "na"], ["9.1/autre", "evalue", "na"]]);
+  assert.deepEqual(states(s, { mapping: twoMeasured })[0], ["9.1", "a_confirmer", "na", null]);
   // A sibling evalue conforme keeps it conforme.
   const t = makeSet(); t.relevesOk(); answer(t, "9.1/declare");
   assert.deepEqual(states(t)[0], ["9.1", "a_confirmer", "conforme", null]);

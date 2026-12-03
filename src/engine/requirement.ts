@@ -237,18 +237,31 @@ function decide(requirement: Requirement, outcomes: readonly CellOutcome[], prop
 type Confirmed = { decision: Decision; confirmation: RequirementResult["confirmation"]; finding?: Finding; contradictions: Contradiction[] };
 
 /**
- * A confirmation acts only on a requirement waiting for one. With the current fingerprint and in date, it settles the verdict
- * and becomes a finding; a decision opposite to the proposed verdict contradicts the proposal it overrides.
+ * The decisions a confirmation may take over each proposed verdict, and whether each contradicts the proposal. A decision absent
+ * from the row is not admitted: na only over a proposed na, and nothing confirms conforme where nothing was there to judge.
+ */
+const ADMITTED: Record<Verdict, Partial<Record<Verdict, "follows" | "contradicts">>> = {
+  conforme: { conforme: "follows", non_conforme: "contradicts" },
+  non_conforme: { non_conforme: "follows", conforme: "contradicts" },
+  na: { na: "follows", non_conforme: "follows" },
+};
+
+/**
+ * A confirmation acts only on a requirement waiting for one. With the current fingerprint, in date and with a decision the
+ * proposal admits, it settles the verdict and becomes a finding; a decision that contradicts the proposal says which one.
  */
 function confirm(decision: Decision, proposals: readonly Finding[], confirmation: Confirmation | undefined): Confirmed {
   if (confirmation === undefined || decision.etat !== "a_confirmer") return { decision, confirmation: null, contradictions: [] };
   const preuve = confirmation.evidence.id;
   if (confirmation.proposition !== decision.empreinte_proposition) return { decision, confirmation: { preuve, statut: "proposition_modifiee" }, contradictions: [] };
   if (confirmation.expired) return { decision, confirmation: { preuve, statut: "echue" }, contradictions: [] };
+  // A requirement waits for a confirmation only with a proposed verdict.
+  const admitted = decision.verdict_propose === null ? undefined : ADMITTED[decision.verdict_propose][confirmation.decision];
+  if (admitted === undefined) return { decision, confirmation: { preuve, statut: "decision_non_admise" }, contradictions: [] };
   const finding = seal(confirmation.finding);
   // The discarded finding is one the confirmation contradicts: the first proposal of the proposed verdict.
   const overridden = proposals.find(({ issue }) => issue === decision.verdict_propose);
-  const contradicted = overridden !== undefined && OPPOSED[confirmation.decision] === decision.verdict_propose;
+  const contradicted = overridden !== undefined && admitted === "contradicts";
   return {
     decision: settled("evalue", confirmation.decision, "declaration"), confirmation: { preuve, statut: "retenue" }, finding,
     contradictions: contradicted ? [{ nature: "proposition_contredite", cellule: placeOfFinding(overridden), retenu: finding.id, ecarte: overridden.id }] : [],

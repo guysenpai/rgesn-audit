@@ -327,3 +327,28 @@ test("a proposed non_conforme does not cover an incomplete critical cell, even c
   const { resultat } = runWith([proposing], MEASURED, s.build());
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
 });
+
+// Final wave, B2: a confirmation decides only what the proposal allows.
+test("a confirmation decides only what the proposal allows: the table of each proposed verdict and each decision", () => {
+  // A proposed conforme (202 in both critical cells), non_conforme (203 in one) or na (nothing to judge).
+  const proposals = { conforme: [202, 202], non_conforme: [202, 203], na: [] } as const;
+  const confirm = (proposed: keyof typeof proposals, decision: string) => {
+    const s = makeSet(); s.relevesOk();
+    proposals[proposed].forEach((statut, index) => s.requete(index === 0 ? A : B, { statut }));
+    const waiting = runWith([proposing], MEASURED, s.build()).resultat;
+    assert.equal(waiting.verdict_propose, proposed);
+    const proof = s.declaration("declaration.confirmation", { exigence: "9.1/stub", decision, proposition: waiting.empreinte_proposition }, "2027-01-01");
+    const { resultat, constats } = runWith([proposing], MEASURED, s.build());
+    assert.equal(resultat.confirmation?.preuve, proof.id);
+    return [resultat.etat, resultat.verdict ?? resultat.verdict_propose, resultat.confirmation?.statut, resultat.contradictions.map((c) => c.nature),
+      constats.some((c) => c.preuves.includes(proof.id))];
+  };
+  const admitted = [["conforme", "conforme", false], ["conforme", "non_conforme", true], ["non_conforme", "non_conforme", false],
+    ["non_conforme", "conforme", true], ["na", "na", false], ["na", "non_conforme", false]] as const;
+  for (const [proposed, decision, contradicted] of admitted) {
+    assert.deepEqual(confirm(proposed, decision), ["evalue", decision, "retenue", contradicted ? ["proposition_contredite"] : [], true], `${proposed} confirmed ${decision}`);
+  }
+  for (const [proposed, decision] of [["conforme", "na"], ["non_conforme", "na"], ["na", "conforme"]] as const) {
+    assert.deepEqual(confirm(proposed, decision), ["a_confirmer", proposed, "decision_non_admise", [], false], `${proposed} confirmed ${decision}`);
+  }
+});

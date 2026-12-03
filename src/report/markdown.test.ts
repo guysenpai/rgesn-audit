@@ -303,12 +303,13 @@ test("the percentage and the points are told apart, points without a useless zer
 });
 test("when no criterion is applicable, the percentage is 0,00 and not NaN", () => {
   const alone: Referential = { ...small, criteres: [small.criteres[0]!] };
-  const only: Mapping = { rgesn: "rgesn@2024", mapping_rev: 2, retires: [], a_decouper: [], exigences: { "9.1": [requirement("9.1/a")] } };
-  const s = makeSet(); s.declaration("declaration.reponse", { exigence: "9.1/a" }, "2026-01-01"); // expired: it proposes conforme
-  const proposed = evaluate({ jeu: s.build(), referentiel: alone, mapping: only, checks: [], outil: "0.1.0" });
+  // Only a proposed na may be confirmed na (final wave, B2): 9.1/a is measured and has nothing to judge.
+  const only: Mapping = { rgesn: "rgesn@2024", mapping_rev: 2, retires: [], a_decouper: [], exigences: { "9.1": [requirement("9.1/a", { nature: "mesure", maille: "etape", checks: ["stub@1"] })] } };
+  const s = makeSet(); s.relevesOk();
+  const proposed = evaluate({ jeu: s.build(), referentiel: alone, mapping: only, checks: [stubCheck], outil: "0.1.0" });
   s.declaration("declaration.confirmation", { exigence: "9.1/a", decision: "na", proposition: proposed.criteres[0]!.exigences[0]!.empreinte_proposition }, "2027-01-01");
   const jeu = s.build();
-  const evaluation = evaluate({ jeu, referentiel: alone, mapping: only, checks: [], outil: "0.1.0" });
+  const evaluation = evaluate({ jeu, referentiel: alone, mapping: only, checks: [stubCheck], outil: "0.1.0" });
   assert.deepEqual(evaluation.indicateurs.score, { numerateur: 0, denominateur: 0 });
   assert.ok(renderReport(evaluation, jeu, alone, only).includes("- Score d'avancement : 0,00 % (0 sur 0 points)."));
 });

@@ -24,7 +24,7 @@ export type RequirementResult = {
   empreinte_proposition: Id | null; motifs_proposition: Motif[];
   couverture: { cellules_critiques: number; couvertes: number };
   constats: Id[]; contradictions: Contradiction[];
-  confirmation: { preuve: Id; statut: "retenue" | "proposition_modifiee" | "echue" } | null;
+  confirmation: { preuve: Id; statut: "retenue" | "proposition_modifiee" | "echue" | "decision_non_admise" } | null;
 };
 export type CriterionResult = { id: string; etat: State; verdict: Verdict | null; verdict_propose: Verdict | null; provenance: Provenance | null; exigences: RequirementResult[] };
 export type Ratio = { numerateur: number; denominateur: number };
