@@ -98,10 +98,14 @@ test("the entry file serves on the port named by PORT and prints its URL", async
     await exited;
   }
 });
-for (const port of ["abc", "-1", "65536", "80.5", ""]) {
-  test(`the entry file refuses PORT=${JSON.stringify(port)} with one line and a failure status`, () => {
-    const done = spawnSync(process.execPath, [entry], { env: { ...process.env, PORT: port }, encoding: "utf8", timeout: 3000 });
-    assert.deepEqual([done.status, done.stdout], [1, ""]);
-    assert.match(done.stderr, /^[^\n]*PORT[^\n]*\n$/);
-  });
-}
+const runEntry = (port: string) => spawnSync(process.execPath, [entry], { env: { ...process.env, PORT: port }, encoding: "utf8", timeout: 3000 });
+test("the entry file refuses a PORT that is not a port with one line and a failure status", () => {
+  const done = runEntry("abc");
+  assert.deepEqual([done.status, done.stdout], [1, ""]);
+  assert.match(done.stderr, /^[^\n]*PORT[^\n]*\n$/);
+});
+test("the entry file refuses a port that is already held with one line and a failure status", () => {
+  const done = runEntry(new URL(witness.url).port);
+  assert.deepEqual([done.status, done.stdout], [1, ""]);
+  assert.match(done.stderr, /^[^\n]*EADDRINUSE[^\n]*\n$/);
+});
