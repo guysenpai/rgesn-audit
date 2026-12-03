@@ -186,3 +186,13 @@ test("a scope covers itself, and never one of another parcours or etape", () => 
   assert.ok(!covers({ niveau: "parcours", parcours: "q" }, step) && !covers(elsewhere, resource));
   assert.ok(!covers({ niveau: "parcours", parcours: "p" }, service) && !covers(step, { niveau: "parcours", parcours: "p" }));
 });
+
+// Final wave, A5.
+test("an integer of a charge is never negative: bytes, ports, statuses and counts", () => {
+  for (const field of ["statut", "octets_transferes", "octets_decodes"]) {
+    assert.throws(() => request({ [field]: -1 }), { message: `reseau.requete: field "${field}" is outside its class (entier)` });
+    assert.equal(request({ [field]: 0 }).charge[field], 0);
+  }
+  assert.throws(() => dnsRecord({ adresses_ipv6: -1 }), { message: 'hote.dns: field "adresses_ipv6" is outside its class (entier)' });
+  assert.throws(() => prepare({ type: "hote.tls", coord, perimetre: service, charge: { hote: "app.test", port: -443, protocole: "TLSv1.3" } }, tokenize), /"port"/);
+});

@@ -128,7 +128,7 @@ const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, fie
   hote: asHost,
   entetes: (value) => (isHeaders(value) ? maskHeaders(value) : undefined),
   texte_libre: (value) => (typeof value === "string" ? value : undefined),
-  entier: (value) => (Number.isSafeInteger(value) ? value : undefined),
+  entier: (value) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined), // bytes, ports, statuses, counts
   booleen: (value) => (typeof value === "boolean" ? value : undefined),
 };
 
