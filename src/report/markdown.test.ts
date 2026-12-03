@@ -216,6 +216,15 @@ test("a proposed na has its remediation and its entry says na; the entries paste
   assert.deepEqual(pastedErrors(requirementSection(render(ipv6Set()).text, "3.3/ipv6")), []);
 });
 
+test("a proposed na has no finding behind it: its reason gets a bullet of its own, and a reason a finding already shows does not", () => {
+  const s = makeSet(); s.relevesOk();
+  const section = requirementSection(render(s).text, "3.3/https");
+  assert.ok(section.includes("\n\n- Service : rien à juger dans les parcours audités\n\n**Remédiation.**"), section);
+  const proposed = requirementSection(render(ipv6Set()).text, "3.3/ipv6");
+  assert.equal(proposed.split("\n").filter((line) => line.startsWith("- ")).length, 3);
+  assert.ok(!proposed.includes("- Service"));
+});
+
 test("the entry to paste expires a year after the evaluation, and the 29th of February gives the 28th", () => {
   const s = makeSet({ debut: "2028-02-29T10:00:00.000Z" }); s.relevesOk();
   const section = requirementSection(render(s).text, "3.3/https");

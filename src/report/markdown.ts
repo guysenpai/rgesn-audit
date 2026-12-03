@@ -1,7 +1,7 @@
 // The Markdown report of an evaluation: a pure function of its four arguments, with no clock and no file. Everything it prints
 // is already masked in the evaluation and in the set, so it prints what is there and never rebuilds a URL.
 import { compareText } from "../engine/requirement.ts";
-import type { Contradiction, CriterionResult, Evaluation, Finding, Issue, RequirementResult, Verdict } from "../engine/types.ts";
+import type { Contradiction, CriterionResult, Evaluation, Finding, Issue, Motif, RequirementResult, Verdict } from "../engine/types.ts";
 import type { Id } from "../evidence/canonical.ts";
 import { isRealDate } from "../evidence/records.ts";
 import type { EvidenceSet, Scope } from "../evidence/records.ts";
@@ -109,15 +109,20 @@ function planOrder({ plan }: EvidenceSet): Context["order"] {
   };
 }
 
-/** One bullet per finding that has a reason, and under it the subjects of its reasons, sorted and without duplicates. Without a reason there is nothing to say: the heading gives the state and the provenance. */
+/** A bullet that says where, then the labels of the reasons, and under it their subjects, sorted and without duplicates. Without a reason there is nothing to say. */
+function motifLines(where: string, motifs: readonly Motif[]): string[] {
+  if (motifs.length === 0) return [];
+  const labels = [...new Set(motifs.map(({ code }) => code))].map((code) => motifText(code).libelle);
+  const subjects = [...new Set(motifs.flatMap(({ sujet }) => sujet ?? []))].sort(compareText);
+  return [`- ${where} : ${labels.join(", ")}`, ...subjects.map((subject) => `  - ${codeSpan(subject)}`)];
+}
+
+/** The bullet of a finding. A finding without a reason (a declared answer, a confirmation) has none: the heading gives the state and the provenance. */
 function findingLines(finding: Finding, iterations: number): string[] {
-  if (finding.motifs.length === 0) return [];
   const { parcours, etape } = stepOf(finding.perimetre);
   const where = parcours === null ? ["Service"] : [`Parcours ${codeSpan(parcours)}`, ...(etape === null ? [] : [`étape ${codeSpan(etape)}`]), ...(finding.profil === null ? [] : [`profil ${codeSpan(finding.profil)}`])];
   if (finding.iteration !== null && iterations > 1) where.push(`itération ${finding.iteration}`);
-  const labels = [...new Set(finding.motifs.map(({ code }) => code))].map((code) => motifText(code).libelle);
-  const subjects = [...new Set(finding.motifs.flatMap(({ sujet }) => sujet ?? []))].sort(compareText);
-  return [`- ${where.join(", ")} : ${labels.join(", ")}`, ...subjects.map((subject) => `  - ${codeSpan(subject)}`)];
+  return motifLines(where.join(", "), finding.motifs);
 }
 
 // The discarded finding comes first: "a declared answer says conforme, the measure says non conforme".
@@ -150,13 +155,15 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
     .filter(({ issue, force }) => (issue === "non_conforme" && force === "etabli") || (result.etat === "a_confirmer" && force === "propose")).sort(context.order);
   const readings = result.verdict === null && result.verdict_propose === null ? []
     : requirement.seuils.flatMap(({ nature, justification }) => (nature === "interprete" && justification !== undefined ? [`- Lecture de Constat : ${justification}`] : []));
-  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...result.contradictions.map((contradiction) => contradictionLine(contradiction, context)), ...readings];
+  // A proposed na has no finding behind it: the reasons of the proposal that no bullet above shows get one of their own.
+  const shownMotifs = new Set(shown.flatMap(({ motifs }) => motifs.map((motif) => JSON.stringify(motif))));
+  const proposalLines = motifLines("Service", result.motifs_proposition.filter((motif) => !shownMotifs.has(JSON.stringify(motif))));
+  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines, ...result.contradictions.map((contradiction) => contradictionLine(contradiction, context)), ...readings];
   if (bullets.length > 0) blocks.push(bullets.join("\n"));
 
   const publication = publicationOf(result, context);
   if (publication !== undefined) blocks.push(`À publier dans la déclaration : ${publication}`);
   if (needsHelp(result)) {
-    // A proposed na has no finding behind it: its reason is only in the proposal.
     const codes = [...new Set([...shown.flatMap(({ motifs }) => motifs), ...result.motifs_proposition].map(({ code }) => code))].sort(compareText);
     if (codes.length > 0) blocks.push(`**Remédiation.** ${codes.map((code) => motifText(code).remediation).join(" ")}`);
   }
