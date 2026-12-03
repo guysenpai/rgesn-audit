@@ -81,7 +81,8 @@ export function maskHeaders(raw: Record<string, string>): Record<string, string>
 // Each run of %XX is decoded as UTF-8 when valid, and otherwise byte by byte as Latin-1: never throws, whatever the text.
 // A chain %2525…41 is one escape encoded once per 25: it is collapsed to %41 first, or each round would peel one 25 off a long chain.
 const latin1 = (run: string) => run.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
-const decodeOnce = (text: string) => text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%").replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? latin1(run));
+const decodeRuns = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decode(run) ?? latin1(run));
+const decodeOnce = (text: string) => decodeRuns(text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%"));
 
 // Decoded until it stops changing: a canary encoded twice is found. A round that changes the text shortens it, so the loop ends;
 // with the chains collapsed, a new escape left for the next round costs three characters per character, so the rounds are few.
@@ -94,12 +95,11 @@ function decodeFully(text: string): string {
 const NORMAL_FORMS = ["NFC", "NFD"] as const;
 
 /**
- * Indexes of the canaries that appear in the text, in any case and either Unicode normal form: as written, percent-decoded until
- * it stops changing, or so decoded with + read as a space.
+ * Indexes of the canaries that appear in the text, in any case and either Unicode normal form: as written, percent-decoded once
+ * (a canary may hold an escape itself), percent-decoded until it stops changing, and each decoding with + read as a space.
  */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
-  const decoded = decodeFully(text);
-  const forms = [text, decoded, decoded.replaceAll("+", " ")].map((form) => form.toLowerCase());
+  const forms = [text, ...[decodeRuns(text), decodeFully(text)].flatMap((decoded) => [decoded, decoded.replaceAll("+", " ")])].map((form) => form.toLowerCase());
   const haystacks = NORMAL_FORMS.map((normal) => forms.map((form) => form.normalize(normal)));
   return canaries.flatMap((canary, index) => {
     const needle = canary.toLowerCase();

@@ -168,3 +168,6 @@ test("a hostile segment of 100,000 characters does not make the shapes slow", ()
     assert.ok(performance.now() - start < 100, "took 100 ms or more");
   }
 });
+test("a canary that holds an escape is still found in the text decoded once", () => {
+  assert.deepEqual(findCanaries("?n=a%2520b-canari", ["a%20b-canari"]), [0]);
+});
