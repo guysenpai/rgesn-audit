@@ -50,6 +50,9 @@ test("one reason per distinct origin or host, in the order of first appearance",
   assert.deepEqual(judge(ipv6, ["https://b.test/1", "https://a.test/2", "https://b.test:8443/3", "http://a.test/4"], [dns("a.test", 0), dns("b.test", 0)]),
     ["non_conforme", "etabli", ["hote_sans_ipv6 b.test", "hote_sans_ipv6 a.test"]]);
 });
+test("tls-1-3: no request, no origin, sans_objet", () => {
+  assert.deepEqual(judge(tls13, []), ["sans_objet", "etabli", []]);
+});
 test("tls-1-3: the TLS evidence is that of the same host and the same port", () => {
   // app.test:443 is TLS 1.3, app.test:8443 is not: a lookup by host alone would mix them up.
   assert.deepEqual(judge(tls13, ["https://app.test/a", "https://app.test:8443/b"], [tls("app.test", "TLSv1.3"), tls("app.test", "TLSv1.2", 8443)]),
