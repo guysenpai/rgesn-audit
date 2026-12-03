@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { canonicalize, contentId, hashOf, rootOf } from "./canonical.ts";
 import { CanaryLeak, openSet } from "./kernel.ts";
+import { EvidenceRefused } from "./types.ts";
 import type { SetWriter } from "./kernel.ts";
 import type { RawEvidence } from "./records.ts";
 import { readSet } from "./store.ts";
@@ -642,6 +643,22 @@ test("a plan without a journey, a journey without a step, or a plan without a cr
     assert.throws(() => set.writePlan(plan), { message });
     set.writePlan(planInput);
   }
+});
+
+// Final wave, A6: a collector can tell a refused evidence by its class, not by its message.
+test("an evidence refused by the kernel is an EvidenceRefused that carries its type and the field, with the message unchanged", () => {
+  const { set } = open();
+  const base = requete("https://app.test/");
+  const refused = (raw: RawEvidence, type: string, field: string, message: string) =>
+    assert.throws(() => set.emit(raw), (error: unknown) => error instanceof EvidenceRefused && error.type === type && error.field === field && error.message === message, message);
+  refused({ ...base, perimetre: { ...step, etape: "secret-step" } }, "reseau.requete", "perimetre.etape", "perimetre.etape: not in the plan");
+  refused({ ...base, coord: { ...base.coord, iteration: 9 } }, "reseau.requete", "coord.iteration", "coord.iteration: not an integer from 1 to the iterations of the plan");
+  refused({ ...base, coord: { ...base.coord, seq: -1 } }, "reseau.requete", "coord.seq", "coord.seq: not a non-negative integer");
+  refused({ ...base, validite: { expire_le: "2027-01-01" } }, "reseau.requete", "validite", "validite: carried by an evidence that is not a declaration");
+  refused({ ...base, charge: { ...base.charge, statut: -1 } }, "reseau.requete", "statut", 'reseau.requete: field "statut" is outside its class (entier)');
+  refused({ ...base, type: "x.y" }, "x.y", "type", 'unknown evidence type "x.y"');
+  set.emit(base); // a refused evidence leaves the set usable
+  assert.equal(readSet(set.close().directory).jeu.preuves.length, 1);
 });
 
 test("an unknown evidence type is ignored with a warning", () => {

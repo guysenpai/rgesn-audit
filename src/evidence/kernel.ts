@@ -6,7 +6,7 @@ import type { Id } from "./canonical.ts";
 import { createTokenizer, findCanaries } from "./masking.ts";
 import { DATE, FILES, NAME, SCHEMA, vouchesFor } from "./records.ts";
 import type { Configuration, Context, Evidence, Index, Plan, RawEvidence, Releve } from "./records.ts";
-import { asHost, EVIDENCE_TYPES, evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
+import { asHost, EVIDENCE_TYPES, EvidenceRefused, evidenceType, placementOf, placementOfReleve, prepare } from "./types.ts";
 import type { Placement } from "./types.ts";
 
 export type KernelOptions = { directory: string; canaries?: readonly string[]; now?: () => Date; tokenKey?: Buffer };
@@ -36,7 +36,8 @@ const MIN_CANARY_LENGTH = 8;
 const ID = /^sha256:[0-9a-f]{64}$/;
 const STATUSES: readonly Releve["statut"][] = ["ok", "echec", "ignore"];
 
-const refuse = (field: string, reason: string) => new Error(`${field}: ${reason}`);
+type Refuse = (field: string, reason: string) => Error;
+const refuse: Refuse = (field, reason) => new Error(`${field}: ${reason}`);
 const isName = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const line = (record: unknown) => `${canonicalize(record)}\n`;
@@ -69,7 +70,7 @@ function checkPlan(plan: Omit<Plan, "schema" | "id">) {
 }
 
 // What a collector says about where and when must match the plan: these strings reach the disk through no field class.
-function checkScope(plan: Plan, scope: Releve["perimetre"]) {
+function checkScope(plan: Plan, scope: Releve["perimetre"], refuse: Refuse) {
   if (scope.niveau === "service") return;
   if (scope.niveau !== "etape") throw refuse("perimetre.niveau", "not service or etape");
   const journey = plan.parcours.find((candidate) => candidate.id === scope.parcours);
@@ -98,7 +99,7 @@ function checkCollectors(collecteurs: Context["collecteurs"]): Context["collecte
 }
 
 // An evidence the engine cannot place in a cell would be in the set and judged nowhere: the placement of its type says which coordinates it needs.
-function checkCoord(plan: Plan, coord: Releve["coord"], placement: Placement) {
+function checkCoord(plan: Plan, coord: Releve["coord"], placement: Placement, refuse: Refuse) {
   if (placement === "declaration") {
     for (const field of ["profil", "passe", "iteration"] as const) if (coord[field] !== null) throw refuse(`coord.${field}`, "not null, as a declaration is nowhere in the plan");
     return;
@@ -206,16 +207,18 @@ export function openSet(options: KernelOptions): SetWriter {
       const state = started("emit");
       const type = evidenceType(raw.type);
       const { perimetre, charge } = prepare(raw, tokenize);
+      // A refused evidence says so by its class: the collector may skip it and go on.
+      const refused: Refuse = (field, reason) => new EvidenceRefused(type.type, field, `${field}: ${reason}`);
       const placement = placementOf(type);
-      checkScope(state.plan, raw.perimetre);
-      checkCoord(state.plan, raw.coord, placement);
-      if (!isCount(raw.coord.seq)) throw refuse("coord.seq", "not a non-negative integer");
+      checkScope(state.plan, raw.perimetre, refused);
+      checkCoord(state.plan, raw.coord, placement, refused);
+      if (!isCount(raw.coord.seq)) throw refused("coord.seq", "not a non-negative integer");
       // The engine refuses a declaration without an expiry: such a set must not close.
       if ((placement === "declaration") !== (raw.validite !== undefined)) {
-        throw refuse("validite", placement === "declaration" ? "missing, which a declaration must carry" : "carried by an evidence that is not a declaration");
+        throw refused("validite", placement === "declaration" ? "missing, which a declaration must carry" : "carried by an evidence that is not a declaration");
       }
       if (raw.validite !== undefined && !(typeof raw.validite?.expire_le === "string" && DATE.test(raw.validite.expire_le))) {
-        throw refuse("validite.expire_le", "not a date written YYYY-MM-DD");
+        throw refused("validite.expire_le", "not a date written YYYY-MM-DD");
       }
       // Built key by key: a key that the collector slipped into the envelope must not reach the disk.
       const evidence = withId<Omit<Evidence, "id">>({
@@ -241,8 +244,8 @@ export function openSet(options: KernelOptions): SetWriter {
       if (!Object.hasOwn(state.context.collecteurs, input.collecteur) || state.context.collecteurs[input.collecteur] !== input.version) {
         throw refuse("version", "not the version of this collector in the context");
       }
-      checkScope(state.plan, input.perimetre);
-      checkCoord(state.plan, input.coord, placementOfReleve(input.collecteur, input.perimetre.niveau));
+      checkScope(state.plan, input.perimetre, refuse);
+      checkCoord(state.plan, input.coord, placementOfReleve(input.collecteur, input.perimetre.niveau), refuse);
       const releve = withId<Omit<Releve, "id">>({
         schema: SCHEMA, contexte: state.context.id, collecteur: input.collecteur, version: input.version,
         coord: { profil: input.coord.profil, passe: input.coord.passe, iteration: input.coord.iteration },

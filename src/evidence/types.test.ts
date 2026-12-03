@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { covers } from "./records.ts";
-import { defineType, EVIDENCE_TYPES, prepare } from "./types.ts";
+import { defineType, EVIDENCE_TYPES, EvidenceRefused, prepare } from "./types.ts";
 
 const tokenize = () => "t";
 const step = { niveau: "etape", parcours: "p", etape: "a" } as const;
@@ -195,4 +195,15 @@ test("an integer of a charge is never negative: bytes, ports, statuses and count
   }
   assert.throws(() => dnsRecord({ adresses_ipv6: -1 }), { message: 'hote.dns: field "adresses_ipv6" is outside its class (entier)' });
   assert.throws(() => prepare({ type: "hote.tls", coord, perimetre: service, charge: { hote: "app.test", port: -443, protocole: "TLSv1.3" } }, tokenize), /"port"/);
+});
+
+// Final wave, A6.
+test("a refusal of prepare is an EvidenceRefused that carries the type and the field, with the message unchanged", () => {
+  const refused = (run: () => unknown, type: string, field: string, message: string) =>
+    assert.throws(run, (error: unknown) => error instanceof EvidenceRefused && error.type === type && error.field === field && error.message === message, message);
+  refused(() => request({ statut: 200.5 }), "reseau.requete", "statut", 'reseau.requete: field "statut" is outside its class (entier)');
+  refused(() => request({ corps: "secret-body" }), "reseau.requete", "corps", 'reseau.requete: field "corps" is not declared');
+  refused(() => request({ url: "data:text/plain,secret" }), "reseau.requete", "url", 'reseau.requete: field "url" is not an http(s) URL');
+  refused(() => request({}, service), "reseau.requete", "perimetre", "reseau.requete: expected a step scope");
+  refused(() => prepare({ type: "x.y", coord, perimetre: step, charge: {} }, tokenize), "x.y", "type", 'unknown evidence type "x.y"');
 });

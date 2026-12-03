@@ -15,6 +15,17 @@ export type EvidenceType = {
 
 const quoted = JSON.stringify;
 
+/** A record refused where it enters: its type and the field at fault, never a value. A collector can skip that one record and go on. */
+export class EvidenceRefused extends Error {
+  type: string; field: string;
+  constructor(type: string, field: string, message: string) {
+    super(message);
+    this.name = "EvidenceRefused";
+    this.type = type;
+    this.field = field;
+  }
+}
+
 /** Refuses a type that would let a free string, an unanchored pattern, a url without its tokens or a resource without a name into the evidence. */
 export function defineType(spec: EvidenceType): EvidenceType {
   const refuse = (reason: string) => new Error(`${spec.type}: ${reason}`);
@@ -135,11 +146,11 @@ const ACCEPT: Record<Exclude<FieldClass, "url" | "jetons">, (value: unknown, fie
 /** The registered type of that name; own properties only, so that "constructor" is not a type. */
 export function evidenceType(name: string): EvidenceType {
   const type = Object.hasOwn(EVIDENCE_TYPES, name) ? EVIDENCE_TYPES[name] : undefined;
-  if (type === undefined) throw new Error(`unknown evidence type ${quoted(name)}`);
+  if (type === undefined) throw new EvidenceRefused(name, "type", `unknown evidence type ${quoted(name)}`);
   return type;
 }
 
-const refuseField = (type: string, field: string, reason: string) => new Error(`${type}: field ${quoted(field)} ${reason}`);
+const refuseField = (type: string, field: string, reason: string) => new EvidenceRefused(type, field, `${type}: field ${quoted(field)} ${reason}`);
 const outsideClass = (type: string, field: string, classe: FieldClass) => refuseField(type, field, `is outside its class (${classe})`);
 
 // maskUrl's refusal is rethrown as ours: its error carries nothing, and ours names the type and the field.
@@ -176,8 +187,8 @@ function prepareField(type: string, name: string, field: FieldSpec, value: unkno
 export function prepare(raw: RawEvidence, tokenize: (value: string) => string): { perimetre: Scope; charge: Record<string, unknown> } {
   const type = evidenceType(raw.type);
   const scope = raw.perimetre;
-  if (type.niveau === "service" && scope.niveau !== "service") throw new Error(`${type.type}: expected a service scope`);
-  if (type.niveau === "ressource" && scope.niveau !== "etape") throw new Error(`${type.type}: expected a step scope`);
+  if (type.niveau === "service" && scope.niveau !== "service") throw new EvidenceRefused(type.type, "perimetre", `${type.type}: expected a service scope`);
+  if (type.niveau === "ressource" && scope.niveau !== "etape") throw new EvidenceRefused(type.type, "perimetre", `${type.type}: expected a step scope`);
 
   for (const name of Object.keys(raw.charge)) if (!Object.hasOwn(type.champs, name)) throw refuseField(type.type, name, "is not declared");
   const charge = Object.fromEntries(Object.entries(type.champs).flatMap(([name, field]) => prepareField(type.type, name, field, raw.charge[name], tokenize)));
