@@ -1,6 +1,6 @@
 import { REQUIREMENT_ID } from "../referential/mapping.ts";
 import type { Provenance } from "../referential/types.ts";
-import { isPlainObject } from "./canonical.ts";
+import { ID, isPlainObject } from "./canonical.ts";
 import { maskHeaders, maskUrl } from "./masking.ts";
 import { DATE } from "./records.ts";
 import type { RawEvidence, Scope } from "./records.ts";
@@ -38,6 +38,7 @@ export function defineType(spec: EvidenceType): EvidenceType {
     // A pattern that is not anchored lets any string that contains a match through; g and y make test() depend on its previous call.
     if (field.motif !== undefined && !(field.motif.source.startsWith("^") && field.motif.source.endsWith("$"))) throw refuse(`field ${quoted(name)} has a motif that is not anchored with ^ and $`);
     if (field.motif?.global || field.motif?.sticky) throw refuse(`field ${quoted(name)} has a motif with the g or y flag`);
+    if (field.motif?.multiline) throw refuse(`field ${quoted(name)} has a motif with the m flag, whose ^ and $ match at every line`);
   }
   for (const name of spec.identite) if (!Object.hasOwn(spec.champs, name)) throw refuse(`identite names ${quoted(name)}, which is not a declared field`);
   if (spec.niveau === "ressource" && spec.ressource === undefined) throw refuse("a type of niveau ressource needs a ressource function");
@@ -98,7 +99,7 @@ const declarationConfirmation = defineType({
   identite: ["exigence"],
   champs: {
     exigence, decision: { classe: "enum", valeurs: ["conforme", "non_conforme", "na"] },
-    justification: texte, par: texte, le, proposition: { classe: "enum", motif: /^sha256:[0-9a-f]{64}$/ },
+    justification: texte, par: texte, le, proposition: { classe: "enum", motif: ID },
   },
 });
 

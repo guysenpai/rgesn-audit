@@ -11,7 +11,8 @@ import type { Cell, CheckOutcome, Contradiction, Finding, Issue, Motif, Requirem
 
 export type RequirementInput = { jeu: EvidenceSet; checks: readonly Check[]; configuration: Configuration; date_evaluation: string };
 
-// complete: in findings of any force, so the cell may carry a proposal.
+// complete: every check cited has a finding of any force in the cell at every iteration. It gates a proposed conforme and the cover
+// of a critical cell by a proposal, nothing else.
 type CellOutcome = { cell: Cell; retained: Finding | undefined; failed: boolean; complete: boolean };
 type Decision = Pick<RequirementResult, "etat" | "verdict" | "provenance" | "verdict_propose" | "empreinte_proposition" | "motifs_proposition">;
 

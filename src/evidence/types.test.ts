@@ -4,6 +4,7 @@ import { covers } from "./records.ts";
 import { defineType, EVIDENCE_TYPES, EvidenceRefused, prepare } from "./types.ts";
 
 const tokenize = () => "t";
+const blank = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
 const step = { niveau: "etape", parcours: "p", etape: "a" } as const;
 const coord = { profil: "chromium-froid", passe: "mesure", iteration: 1, seq: 1 } as const;
 const requete = { methode: "GET", url: "https://app.test/salaries/4821300977?email=a%40b.fr", type_ressource: "Fetch", statut: 200, protocole: "h2",
@@ -27,9 +28,8 @@ test("errors name the type and the field, never the value", () => {
   assert.throws(() => prepare({ type: "hote.dns", coord, perimetre: step, charge: { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 } }, tokenize), /hote\.dns.*service/);
 });
 test("a type cannot leave a string field without a class", () => {
-  const base = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
-  assert.throws(() => defineType({ ...base, champs: { libre: { classe: "enum" } } }), /libre/);
-  assert.throws(() => defineType({ ...base, champs: { note: { classe: "texte_libre" } } }), /texte_libre/);
+  assert.throws(() => defineType({ ...blank, champs: { libre: { classe: "enum" } } }), /libre/);
+  assert.throws(() => defineType({ ...blank, champs: { note: { classe: "texte_libre" } } }), /texte_libre/);
 });
 test("the slice has five types", () => {
   assert.deepEqual(Object.keys(EVIDENCE_TYPES).sort(), ["declaration.confirmation", "declaration.reponse", "hote.dns", "hote.tls", "reseau.requete"]);
@@ -42,7 +42,6 @@ test("scopes nest", () => {
 
 // Beyond the brief.
 const service = { niveau: "service" } as const;
-const blank = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
 const dns = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 };
 const reponse = { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" };
 const confirmation = { ...reponse, decision: "na", proposition: `sha256:${"a".repeat(64)}` };
@@ -138,11 +137,10 @@ test("the five types are as the table of the slice says", () => {
   assert.deepEqual(row("declaration.confirmation"), ["declaration", "declaration@1", "service", ["exigence"], "exportable"]);
 });
 test("defineType refuses what prepare could not honour", () => {
-  const base = { type: "t.x", provenance: "mesure", collecteur: "t", version: 1, niveau: "service", diffusion: "exportable", identite: [] } as const;
-  assert.throws(() => defineType({ ...base, niveau: "ressource", champs: {} }), /ressource/);
-  assert.throws(() => defineType({ ...base, champs: { adresse: { classe: "url" } } }), /adresse_jetons/);
-  assert.throws(() => defineType({ ...base, champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "entier" } } }), /adresse_jetons/);
-  const accepted = { ...base, provenance: "declaration", niveau: "ressource", ressource: () => "r",
+  assert.throws(() => defineType({ ...blank, niveau: "ressource", champs: {} }), /ressource/);
+  assert.throws(() => defineType({ ...blank, champs: { adresse: { classe: "url" } } }), /adresse_jetons/);
+  assert.throws(() => defineType({ ...blank, champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "entier" } } }), /adresse_jetons/);
+  const accepted = { ...blank, provenance: "declaration", niveau: "ressource", ressource: () => "r",
     champs: { adresse: { classe: "url" }, adresse_jetons: { classe: "jetons" }, note: { classe: "texte_libre" }, kind: { classe: "enum", valeurs: ["a"] } } } as const;
   const defined = defineType(accepted);
   assert.deepEqual(defined, accepted);
@@ -172,9 +170,11 @@ test("the registry and the five types in it are frozen", () => {
 test("every value of type_ressource and origine is accepted, and no other", () => {
   const typesRessource = ["Document", "Stylesheet", "Image", "Media", "Font", "Script", "TextTrack", "XHR", "Fetch", "Prefetch", "EventSource",
     "WebSocket", "Manifest", "SignedExchange", "Ping", "CSPViolationReport", "Preflight", "FedCM", "Other"];
-  assert.equal(typesRessource.length, 19);
+  const origines = ["reseau", "revalidation", "cache"];
+  const { champs } = EVIDENCE_TYPES["reseau.requete"]!;
+  assert.deepEqual([champs.type_ressource?.valeurs, champs.origine?.valeurs], [typesRessource, origines]);
   for (const type_ressource of typesRessource) assert.equal(request({ type_ressource }).charge.type_ressource, type_ressource);
-  for (const origine of ["reseau", "revalidation", "cache"]) assert.equal(request({ origine }).charge.origine, origine);
+  for (const origine of origines) assert.equal(request({ origine }).charge.origine, origine);
   assert.throws(() => request({ type_ressource: "document" }), /type_ressource/);
   assert.throws(() => request({ origine: "disque" }), /origine/);
 });
@@ -206,4 +206,9 @@ test("a refusal of prepare is an EvidenceRefused that carries the type and the f
   refused(() => request({ url: "data:text/plain,secret" }), "reseau.requete", "url", 'reseau.requete: field "url" is not an http(s) URL');
   refused(() => request({}, service), "reseau.requete", "perimetre", "reseau.requete: expected a step scope");
   refused(() => prepare({ type: "x.y", coord, perimetre: step, charge: {} }, tokenize), "x.y", "type", 'unknown evidence type "x.y"');
+});
+
+// Final wave, B5.
+test("defineType refuses a motif with the m flag, whose ^ and $ match at every line", () => {
+  assert.throws(() => defineType({ ...blank, champs: { code: { classe: "enum", motif: /^foo$/m } } }), { message: 't.x: field "code" has a motif with the m flag, whose ^ and $ match at every line' });
 });

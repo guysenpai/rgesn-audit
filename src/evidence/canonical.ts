@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 /** "sha256:" followed by 64 hex characters. */
 export type Id = string;
+export const ID = /^sha256:[0-9a-f]{64}$/;
 
 const refuse = (path: string, reason: string) => new TypeError(`${path || "(root)"}: ${reason}`);
 

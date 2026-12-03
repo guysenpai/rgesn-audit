@@ -15,7 +15,7 @@ export function originOf(url: string): { scheme: "http" | "https"; hote: string;
 
 export const isControlled = (url: string, configuration: Configuration): boolean => configuration.hotes_controles.includes(hostOf(url));
 
-const TEXT = /^(text\/.+|application\/(javascript|x-javascript|json|xml)|image\/svg\+xml|.+\+(json|xml))$/;
+const TEXT = /^(text\/.+|application\/(javascript|x-javascript|json|xml)|.+\+(json|xml))$/; // image/svg+xml is a +xml
 export const isText = (mime: string | null): boolean => mime !== null && TEXT.test(mime);
 
 export function resourceOf({ id, perimetre }: Evidence): string {
