@@ -21,6 +21,10 @@ test("a valid description is returned as it is", () => {
   const config = valid();
   assert.equal(defineAudit(config), config);
 });
+test("a valid description comes back with no default written into it", () => {
+  const config = defineAudit(valid());
+  assert.deepEqual(config, valid()); // no iterations, no hotes_controles, no canaris, no declarations: the consumer applies the defaults
+});
 const refusals: [string, (config: any) => void, RegExp][] = [
   ["a typo in a field", (c) => { c.parcour = []; }, /unknown field "parcour"/],
   ["a relative URL", (c) => { c.url = "/app"; }, /^url/],
