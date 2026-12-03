@@ -214,7 +214,8 @@ const EARLIER_SEARCHES: Record<string, (text: string, canaries: readonly string[
     return canaries.flatMap((canary, index) => (haystacks.some((haystack) => haystack.includes(canary.toLowerCase())) ? [index] : []));
   },
   // d6483ab, the search before this task (it contains 23bb71f): decoded once with an invalid run read as Latin-1, and decoded until it
-  // stops changing, compared in NFC and NFD. Its unbounded decoding is the one loss allowed (point 1): no row of the table needs more than five rounds.
+  // stops changing, compared in NFC and NFD. Two losses are allowed: a canary encoded more than five times (point 1), and what only
+  // normalizing a run of more than 30 combining marks brings out (fix round 1, the run is left as written). No row of the table needs either.
   "d6483ab": (text, canaries) => {
     const latin1 = (run: string) => run.replace(/%([0-9a-f]{2})/gi, (_escape, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
     const decodeRuns = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => decodeOrNull(run) ?? latin1(run));

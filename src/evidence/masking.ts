@@ -134,11 +134,12 @@ function encode(text: string): string | null {
 }
 
 /**
- * Indexes of the canaries that appear in the text, in any case, as written or in either Unicode normal form: the text as written,
- * percent-decoded once (an invalid run left as written or read as Latin-1: a canary may hold an escape itself), percent-decoded five
- * times (a chain %2525…41 is one round), and each decoding with + read as a space. The canary percent-encoded is also looked up in the
- * text as written: an invalid escape next to it spoils the decoding of its run. What an earlier version found, this one finds:
- * masking.test.ts holds those versions.
+ * Indexes of the canaries that appear in the text, in any case, as written or in either Unicode normal form (a run of more than 30
+ * combining marks kept as written): the text as written, percent-decoded once (an invalid run left as written or read as Latin-1: a
+ * canary may hold an escape itself), percent-decoded five times (a chain %2525…41 is one round), and each decoding with + read as a
+ * space. The canary percent-encoded is also looked up in the text as written: an invalid escape next to it spoils the decoding of its
+ * run. What an earlier version found, this one finds (masking.test.ts holds those versions), with two exceptions: a canary percent-encoded
+ * more than five times, and a canary that only normalizing a run of more than 30 combining marks would bring out.
  */
 export function findCanaries(text: string, canaries: readonly string[]): number[] {
   const decoded = [decodeRuns(text, asWritten), decodeRuns(text, latin1), decodeRepeatedly(text)];
