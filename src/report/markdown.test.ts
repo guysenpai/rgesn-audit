@@ -345,3 +345,13 @@ test("a confirmation that is not retained says why, after the contradictions; a 
   }
   assert.ok(!confirmed({}).some((line) => line.startsWith("- Confirmation non retenue")));
 });
+
+// Final wave, C2.
+test("a proposed verdict has its reading of Constat too: 6.3 with nothing under control proposes na", () => {
+  const s = makeSet(); s.relevesOk();
+  for (const cell of [A, B, C]) s.requete(cell, { url: "https://cdn.test/lib.js", encodage: null }); // a third party's text: not judged by 6.3
+  hostsOf(s, ["cdn.test"]);
+  const section = requirementSection(render(s).text, "6.3/compression-texte");
+  assert.ok(section.startsWith("#### 6.3/compression-texte : à confirmer (proposé : sans objet (N/A))\n"), section);
+  assert.ok(section.includes("\n- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. "), section);
+});
