@@ -71,9 +71,9 @@ export const tlsProofsOf = (preuves: readonly Evidence[], hote: string, port: nu
   proofsOf(preuves, "hote.tls", `${hote}:${port}`, tlsOf, (tls) => tls.hote === hote && tls.port === port);
 
 /** The conclusion from what a check read and the reasons it found: any reason is non_conforme, nothing read is sans_objet. Always established: the check measured it. */
-export function concludeOf(read: readonly Evidence[], motifs: Motif[]): CheckOutcome {
+export function concludeOf(read: readonly Evidence[], motifs: readonly Motif[]): CheckOutcome {
   const issue = motifs.length > 0 ? "non_conforme" : read.length > 0 ? "conforme" : "sans_objet";
-  return { issue, force: "etabli", preuves: read.map(({ id }) => id), motifs };
+  return { issue, force: "etabli", preuves: read.map(({ id }) => id), motifs: [...motifs] };
 }
 
 /** One reason per faulty request, among the judged ones. */
