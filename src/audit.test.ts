@@ -106,7 +106,7 @@ test("each fault of the declarations is one line of the error, and the command p
   assert.ok(erreurs.length > 1);
   await assert.rejects(audit({ config, sortie }), (error: Error) => { assert.deepEqual(error.message.split("\n"), erreurs); return true; });
   const { code, err } = await run(["auditer", "--config", config, "--sortie", sortie]);
-  assert.deepEqual([code, err], [1, [erreurs.join(" ")]]);
+  assert.deepEqual([code, err], [1, [erreurs.join(" ; ")]]);
   assert.ok(!existsSync(sortie));
 });
 

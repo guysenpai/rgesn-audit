@@ -1,6 +1,7 @@
 // `constat auditer` and `constat rejouer`: the command line of the audit and of the replay.
 import { parseArgs } from "node:util";
 import { audit } from "./audit.ts";
+import { isRealDate, REAL_DATE_HINT } from "./evidence/records.ts";
 import { stateLabel } from "./report/markdown.ts";
 import { type ReplayResult, replay } from "./replay.ts";
 
@@ -21,6 +22,8 @@ function print({ evaluation, fichiers, avertissements }: ReplayResult, ...paths:
 function rejouer(args: string[]): void {
   const { values } = parseArgs({ args, options: { jeu: { type: "string" }, date: { type: "string" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
   if (values.jeu === undefined) throw new Error(`--jeu is required: ${REJOUER}`);
+  // Refused here, where it enters, so that the line names the option and not the field of the evaluation.
+  if (values.date !== undefined && !isRealDate(values.date)) throw new Error(`--date: ${REAL_DATE_HINT}, got ${JSON.stringify(values.date)}`);
   print(replay({ jeu: values.jeu, sortie: values.sortie, date: values.date }));
 }
 
@@ -43,8 +46,8 @@ export async function main(argv: string[]): Promise<number> {
     const message = error instanceof Error ? error.message : String(error);
     // An argument parseArgs refuses (an unknown option, say) is answered with the usage of both commands.
     const usage = error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS_") ? ` — usage: ${USAGE}` : "";
-    // One line whatever the message: loadMapping lists its errors on several, and so does an audit on faulty declarations.
-    console.error(`${message}${usage}`.replace(/\s*\n\s*/g, " ").trim());
+    // One line whatever the message: loadMapping lists its errors on several, and so does an audit on faulty declarations; ";" keeps them apart.
+    console.error(`${message.trim().replace(/\s*\n\s*/g, " ; ")}${usage}`);
     return 1;
   }
 }

@@ -228,6 +228,12 @@ test("a failure prints one line with one console.error call, shows no stack, and
     assert.ok(!err[0]!.includes("\n") && !/\.ts:\d+/.test(err[0]!), `${name}: ${err[0]}`);
   }
 });
+test("a date given with --date and refused is named --date, with the value written", async () => {
+  const sortie = inTmp();
+  const jeu = writeSet(sortie).directory;
+  assert.deepEqual(await run(["rejouer", "--jeu", jeu, "--sortie", sortie, "--date", "2026-02-30"]),
+    { code: 1, out: [], err: ['--date: expected a real date AAAA-MM-JJ, got "2026-02-30"'] });
+});
 test("a date that is not real writes nothing", async () => {
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
