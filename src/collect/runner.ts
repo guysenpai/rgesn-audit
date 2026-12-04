@@ -189,7 +189,12 @@ async function collectInto(config: AuditConfig, options: CollectOptions, commit:
     }
     return writer.close();
   } catch (error) {
-    writer.abort();
+    // A removal that fails must not hide why the run failed: it becomes the cause, as in the kernel's own close.
+    try {
+      writer.abort();
+    } catch (removal) {
+      if (error instanceof Error) error.cause = removal;
+    }
     throw error;
   }
 }

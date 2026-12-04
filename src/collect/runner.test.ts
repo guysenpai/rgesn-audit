@@ -2,7 +2,8 @@ import { after, before, describe, test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -264,6 +265,22 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     const [line, ...others] = lines.mock.calls.map((call) => String(call.arguments[0]));
     assert.deepEqual(others, []);
     assert.match(line ?? "", /^step consulter-salaries\/fiche \(chromium-chaud, iteration 1, warm-up pass\) failed: [^\n]*closed$/);
+  });
+  test("a removal that fails in the abort keeps the error that caused it, with the removal as its cause", async (t) => {
+    const sortie = temporary();
+    const removal = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    // The kernel imports rmSync from node:fs: the mock reaches it once the built-in ES module bindings are synced.
+    const rm = t.mock.method(fs, "rmSync", () => { throw removal; });
+    syncBuiltinESMExports();
+    const config = witnessAudit(witness.url);
+    config.parcours[0]!.etapes[0]!.id = "Accueil"; // a name the kernel refuses in the plan, once the set is open and before the browser starts
+    try {
+      await assert.rejects(collect(config, { sortie, outil: "0.1.0" }),
+        (error: unknown) => error instanceof Error && error.message === "plan.parcours[0].etapes[0].id: not a valid name" && error.cause === removal);
+    } finally {
+      rm.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
   test("so is a floating waitFor of a step that succeeds", async () => {
     const { listeners, lines, jeu: floating } = await collectApart("waitFor");
