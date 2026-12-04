@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ACCOUNT, startWitness } from "../witness/server.ts";
-import { audit } from "./audit.ts";
+import { audit, tookPlace } from "./audit.ts";
 import { main } from "./cli.ts";
 import { parseDeclarations } from "./declaration/yaml.ts";
 import { readSet } from "./evidence/store.ts";
 import { loadMapping } from "./referential/load.ts";
 import { replay } from "./replay.ts";
 import { SKIP_BROWSER } from "./testing/browser.ts";
+import { makeSet } from "./testing/sets.ts";
 
 const directories: string[] = [];
 after(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
@@ -110,23 +111,36 @@ test("each fault of the declarations is one line of the error, and the command p
 });
 
 describe("the defaults of the command", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
-  test("constat.config.ts and .constat by default; without ecoconception.yaml and with every step failing, the audit takes place and the command returns 0", async () => {
+  test("constat.config.ts and .constat by default; without ecoconception.yaml and with every step failing, the command prints what it has, says the audit did not take place and returns 1", async () => {
     const { config } = project("http://127.0.0.1:1"); // a port the browser refuses: every step fails at once
     rmSync(join(dirname(config), "ecoconception.yaml"));
     const cwd = process.cwd();
     process.chdir(dirname(config));
     try {
-      const { code, out } = await run(["auditer"]);
-      assert.equal(code, 0);
+      const { code, out, err } = await run(["auditer"]);
+      assert.deepEqual([code, err.at(-1)], [1, "no critical step could be measured: the audit did not take place"]);
       const [jeu, ...others] = readdirSync(join(".constat", "jeux"));
       assert.deepEqual(others, []);
       const set = join(".constat", "jeux", jeu!);
       // What rejouer prints, plus the set, just before the two files.
       const replayed = await run(["rejouer", "--jeu", set]);
       assert.deepEqual(out, [...replayed.out.slice(0, -2), set, ...replayed.out.slice(-2)]);
+      assert.equal(replayed.code, 0); // rejouer evaluates a set, whatever was measured in it
       const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
       assert.deepEqual(readSet(set).jeu.contextes.map((context) => context.outil), [version]);
       assert.equal(readSet(set).jeu.preuves.filter((preuve) => preuve.type.startsWith("declaration.")).length, 0);
     } finally { process.chdir(cwd); }
   });
+});
+
+test("the audit took place when a step of a critical journey was measured, whatever the verdicts", () => {
+  // The default plan: journey p is critical (steps a and b), journey q is not (step c).
+  const A = { parcours: "p", etape: "a" }, B = { parcours: "p", etape: "b" }, C = { parcours: "q", etape: "c" };
+  const took = (fill: (s: ReturnType<typeof makeSet>) => void) => { const s = makeSet(); fill(s); return tookPlace(s.build()); };
+  assert.deepEqual([
+    took((s) => s.relevesOk()),
+    took((s) => { s.releve("reseau", "echec", A); s.releve("reseau", "ok", B); }),
+    took((s) => { s.releve("reseau", "echec", A); s.releve("reseau", "ignore", B); s.releve("reseau", "ok", C); s.releve("hote", "ok"); s.releve("declaration", "ok"); }),
+    took(() => {}),
+  ], [true, true, false, false]);
 });

@@ -28,6 +28,8 @@ async function auditer(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { config: { type: "string", default: "constat.config.ts" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
   const result = await audit({ config: values.config, sortie: values.sortie });
   print(result, result.jeu);
+  // Written and printed all the same: the set and the report say which steps failed.
+  if (!result.tookPlace) throw new Error("no critical step could be measured: the audit did not take place");
 }
 
 export async function main(argv: string[]): Promise<number> {
