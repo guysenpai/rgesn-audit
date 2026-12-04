@@ -1,9 +1,11 @@
 import { after, before, describe, test } from "node:test";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 import { type Browser, type Page, chromium } from "playwright";
 import { startWitness } from "../../witness/server.ts";
 import { prepare } from "../evidence/types.ts";
@@ -106,28 +108,75 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual(result, { requetes: [], ignorees: 0 });
     await context.close();
   });
-  test("a fetch whose body is never read is recorded, and its step ends on quiet", async () => {
+  /** A server of the test's own on 127.0.0.1, closed when the test ends. Its answers allow any origin. */
+  async function serve(t: TestContext, handle: (response: ServerResponse) => unknown) {
+    const server = createServer((_request, response) => { response.setHeader("access-control-allow-origin", "*"); handle(response); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  }
+
+  test("a fetch never read whose answer has a content-length is recorded as if read, and its step ends on quiet", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(witness.url, { waitUntil: "networkidle" });
+    const charges = (requests: RawRequest[]) => requests.map((r) => [r.type_ressource, path(r), r.statut, r.origine, r.encodage, r.octets_transferes, r.octets_decodes]);
+    const read = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.text())));
+    // Chromium 159 sends no loadingFinished for a body the page never reads, unless the cache reads it: suivi.js is not cacheable, and
+    // gzip makes its content-length (the bytes on the wire) differ from its decoded size.
+    const started = Date.now();
+    const unread = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
+    assert.ok(Date.now() - started < 1500);
+    assert.deepEqual([charges(unread.requetes), unread.ignorees], [charges(read.requetes), 0]);
+    assert.deepEqual(charges(read.requetes).map((row) => row.slice(0, 5)), [["Fetch", "/static/suivi.js", 200, "reseau", "gzip"]]);
+    await context.close();
+  });
+  test("a body the page reads is waited for, whatever the pauses between its chunks", async (t) => {
+    const options = { quietMs: 100, capMs: 5000 };
+    const chunk = "x".repeat(1000);
+    // Four chunks without a content-length, each after a pause twice as long as the quiet that ends a step.
+    const url = await serve(t, async (response) => {
+      response.writeHead(200, { "content-type": "text/plain" });
+      for (let sent = 1; sent < 4; sent += 1) {
+        response.write(chunk);
+        await delay(2 * options.quietMs);
+      }
+      response.end(chunk);
+    });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(witness.url, { waitUntil: "networkidle" });
+    const { requetes, ignorees } = await record(page, () => page.evaluate((url) => { void fetch(url).then((response) => response.text()); }, url), options);
+    assert.deepEqual([requetes.map((r) => [r.url, r.statut, r.octets_decodes]), ignorees], [[[url, 200, 4 * chunk.length]], 0]);
+    await context.close();
+  });
+  test("an answer whose body never arrives is counted, not recorded, and holds the step to its cap", async (t) => {
+    const url = await serve(t, (response) => response.writeHead(200, { "content-type": "text/plain", "content-length": 10 }).flushHeaders());
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(witness.url, { waitUntil: "networkidle" });
     const started = Date.now();
-    // Chromium 159 sends no loadingFinished for a body the page never reads, unless the cache reads it: suivi.js is not cacheable.
-    const { requetes, ignorees } = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
-    assert.ok(Date.now() - started < 1500);
-    assert.deepEqual([rows(requetes), requetes.map((r) => r.encodage), ignorees], [[["Fetch", "/static/suivi.js", 200, "reseau"]], ["gzip"], 0]);
+    const result = await record(page, () => page.evaluate((url) => fetch(url).then((response) => response.ok), url), { quietMs: 100, capMs: 600 });
+    assert.deepEqual(result, { requetes: [], ignorees: 1 });
+    assert.ok(Date.now() - started >= 600 && Date.now() - started < 3000);
     await context.close();
   });
-  test("a request is handed over by the step it started in, and by that one only", async (t) => {
-    // A server that sends its headers and the start of its body at once and holds the end back: a request answered in the first step
-    // ends during the second.
+  test("a 204 never read is recorded", async (t) => {
+    const url = await serve(t, (response) => response.writeHead(204).end());
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(witness.url, { waitUntil: "networkidle" });
+    const { requetes, ignorees } = await record(page, () => page.evaluate((url) => fetch(url).then((response) => response.ok), url));
+    assert.deepEqual([requetes.map((r) => [r.url, r.statut, r.origine, r.octets_decodes]), ignorees], [[[url, 204, "reseau", 0]], 0]);
+    await context.close();
+  });
+  test("a request that started in one step and ends in the next is handed over by neither", async (t) => {
+    // Headers and the start of a body at once, the end held back: answered in the first step, ended during the second.
     const held = Promise.withResolvers<ServerResponse>();
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/plain" }).write("o");
+    const heldUrl = await serve(t, (response) => {
+      response.writeHead(200, { "content-type": "text/plain" }).write("o");
       held.resolve(response);
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => { server.closeAllConnections(); server.close(); });
-    const heldUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const context = await browser.newContext();
     const page = await context.newPage();
     const recorder = await attachNetwork(page, { quietMs: 100, capMs: 600 });
@@ -140,8 +189,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
       return { abort, answered, held: answered.then((response) => response.text()), waiting: fetch("/api/attente", { signal: abort.signal }).catch(() => "aborted") };
     }, heldUrl);
     await inFlight.evaluate(({ answered }) => answered.then(() => undefined));
-    const first = await recorder.stopStep();
-    assert.deepEqual([first.requetes.map((r) => [r.url, r.statut]), first.ignorees], [[[heldUrl, 200]], 1]);
+    assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 2 });
 
     recorder.startStep();
     (await held.promise).end("k");
@@ -238,22 +286,46 @@ describe("network recorder, on events in any order", () => {
       ["https://app.test/m1", 301, "cache", 0], ["https://app.test/m2", 200, "reseau", 300],
     ]);
   });
-  test("a request answered but never finished is recorded with the bytes received so far", async () => {
-    const { recorder, emit, sent } = await scripted({ quietMs: 10, capMs: 5000 });
-    recorder.startStep();
-    // As Chromium 159 sends them for a fetch whose body the page never reads: the response counts the headers, dataReceived the body.
-    sent("net", "https://app.test/suivi.js", { type: "Fetch" });
-    emit("responseReceived", { requestId: "net", response: response(200, { encodedDataLength: 204 }) });
-    emit("dataReceived", { requestId: "net", dataLength: 777, encodedDataLength: 159 });
-    // The same read from the cache, where response.encodedDataLength is no transfer (fact 1).
-    sent("disk", "https://app.test/app.js", { type: "Fetch" });
-    emit("responseReceived", { requestId: "disk", response: response(200, { encodedDataLength: 370, fromDiskCache: true }) });
-    emit("dataReceived", { requestId: "disk", dataLength: 685, encodedDataLength: 0 });
+  test("an answered request that has not finished is handed over only when its sizes are whole", async () => {
+    // Complete without loadingFinished: the step ends on quiet, long before its cap.
+    const whole = await scripted({ quietMs: 10, capMs: 5000 });
+    whole.recorder.startStep();
+    // As Chromium 159 sends them for a fetch whose body the page never reads: its content-length (the bytes on the wire) has arrived.
+    whole.sent("length", "https://app.test/suivi.js", { type: "Fetch" });
+    whole.emit("responseReceived", { requestId: "length", response: response(200, { encodedDataLength: 204, headers: { "Content-Length": "159" } }) });
+    whole.emit("dataReceived", { requestId: "length", dataLength: 777, encodedDataLength: 159 });
+    // Answers that cannot have a body: a 204, a 304 (its real status in the extra info, fact 3), a content-length of 0.
+    whole.sent("empty", "https://app.test/ping", { type: "Fetch" });
+    whole.emit("responseReceived", { requestId: "empty", response: response(204, { mimeType: "", encodedDataLength: 143 }) });
+    whole.emit("responseReceivedExtraInfo", { requestId: "revalidated", statusCode: 304 });
+    whole.sent("revalidated", "https://app.test/app.css", { type: "Stylesheet" });
+    whole.emit("responseReceived", { requestId: "revalidated", response: response(200, { encodedDataLength: 150 }) });
+    whole.sent("zero", "https://app.test/zero", { type: "Fetch" });
+    whole.emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 100, headers: { "content-length": "0" } }) });
     const started = Date.now();
-    const { requetes, ignorees } = await recorder.stopStep();
+    const handed = await whole.recorder.stopStep();
     assert.ok(Date.now() - started < 1000);
-    assert.deepEqual([requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes, r.octets_decodes]), ignorees],
-      [[["https://app.test/suivi.js", 200, "reseau", 363, 777], ["https://app.test/app.js", 200, "cache", 0, 685]], 0]);
+    assert.deepEqual([handed.requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes, r.octets_decodes]), handed.ignorees], [[
+      ["https://app.test/suivi.js", 200, "reseau", 363, 777], ["https://app.test/ping", 204, "reseau", 143, 0],
+      ["https://app.test/app.css", 304, "revalidation", 150, 0], ["https://app.test/zero", 200, "reseau", 100, 0],
+    ], 0]);
+
+    // Not complete: each holds the step to its cap, then is counted.
+    const partial = await scripted({ quietMs: 10, capMs: 50 });
+    partial.recorder.startStep();
+    partial.sent("short", "https://app.test/short", { type: "Fetch" }); // part of its content-length
+    partial.emit("responseReceived", { requestId: "short", response: response(200, { encodedDataLength: 204, headers: { "content-length": "159" } }) });
+    partial.emit("dataReceived", { requestId: "short", dataLength: 300, encodedDataLength: 60 });
+    partial.sent("chunked", "https://app.test/chunked", { type: "Fetch" }); // no content-length: only loadingFinished can end it
+    partial.emit("responseReceived", { requestId: "chunked", response: response(200, { encodedDataLength: 204 }) });
+    partial.emit("dataReceived", { requestId: "chunked", dataLength: 777, encodedDataLength: 159 });
+    partial.sent("odd", "https://app.test/odd", { type: "Fetch" }); // a content-length that is not a plain integer
+    partial.emit("responseReceived", { requestId: "odd", response: response(200, { encodedDataLength: 204, headers: { "content-length": "+159" } }) });
+    partial.emit("dataReceived", { requestId: "odd", dataLength: 777, encodedDataLength: 159 });
+    partial.sent("disk", "https://app.test/app.js", { type: "Fetch" }); // from the cache, nothing on the wire: only loadingFinished can end it
+    partial.emit("responseReceived", { requestId: "disk", response: response(200, { encodedDataLength: 0, fromDiskCache: true, headers: { "content-length": "162" } }) });
+    partial.emit("dataReceived", { requestId: "disk", dataLength: 685, encodedDataLength: 0 });
+    assert.deepEqual(await partial.recorder.stopStep(), { requetes: [], ignorees: 4 });
   });
   test("a failed or unfinished request is counted, and a step leaves no timer behind", async () => {
     const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;

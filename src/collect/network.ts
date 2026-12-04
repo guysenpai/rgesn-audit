@@ -28,13 +28,16 @@ type Hop = {
   redirect?: RawRequest; // a hop that ended in a redirect, whose charge comes from the redirect response
 };
 
+const headerOf = (headers: Record<string, string>, name: string) => Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+// The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
+const statusOf = (hop: Hop, response: Response) => hop.statuses[hop.statusIndex] ?? response.status;
+
 function charge(hop: Hop, response: Response, statut: number, origine: string, transferred: number, decoded: number): RawRequest {
-  const encoding = Object.entries(response.headers).find(([name]) => name.toLowerCase() === "content-encoding")?.[1];
   return {
     methode: hop.methode, url: hop.url, type_ressource: hop.type_ressource, statut,
     protocole: response.protocol?.toLowerCase() ?? "inconnu",
     type_mime: response.mimeType.toLowerCase() || null,
-    encodage: encoding?.toLowerCase() ?? null,
+    encodage: headerOf(response.headers, "content-encoding")?.toLowerCase() ?? null,
     origine, octets_transferes: Math.round(transferred), octets_decodes: decoded, entetes: response.headers,
   };
 }
@@ -43,14 +46,26 @@ function charge(hop: Hop, response: Response, statut: number, origine: string, t
 const origineOf = (statut: number, servedFromCache: boolean, response: Response) =>
   (statut === 304 ? "revalidation" : servedFromCache || response.fromDiskCache ? "cache" : "reseau");
 
-/** The charge of a hop that got its response, or undefined when it failed or is still waiting for one. */
+/**
+ * Evidence never carries partial sizes, and Chromium does not say when a page abandons a body. So a hop is complete when its loading
+ * finished, or when it has its response and either cannot have a body (204, 304) or has received on the wire the bytes its
+ * content-length announces (0 included). A hop that is neither complete nor failed holds its step open, up to the cap.
+ */
+function isComplete(hop: Hop): boolean {
+  if (hop.end !== undefined) return hop.end === "finished";
+  if (!hop.response) return false;
+  const statut = statusOf(hop, hop.response);
+  const length = headerOf(hop.response.headers, "content-length");
+  return statut === 204 || statut === 304 || (length !== undefined && /^\d+$/.test(length) && hop.received >= Number(length));
+}
+
+/** The charge of a complete hop that got its response; undefined for any other, which the step counts in ignorees. */
 function chargeOf(hop: Hop): RawRequest | undefined {
   if (hop.redirect) return hop.redirect;
-  if (hop.end === "failed" || !hop.response) return undefined;
-  // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
-  const statut = hop.statuses[hop.statusIndex] ?? hop.response.status;
+  if (!isComplete(hop) || !hop.response) return undefined;
+  const statut = statusOf(hop, hop.response);
   const origine = origineOf(statut, hop.servedFromCache, hop.response);
-  // An answer that never finished (a body the page never reads): the bytes received so far, headers then body; none from the cache.
+  // Complete before loadingFinished: headers then body, the sum loadingFinished reports (observed on Chromium 159); none from the cache.
   const transferred = hop.end === "finished" ? hop.transferred : origine === "cache" ? 0 : hop.response.encodedDataLength + hop.received;
   return charge(hop, hop.response, statut, origine, transferred, hop.decoded);
 }
@@ -124,7 +139,7 @@ export async function attachNetwork(page: Page, { quietMs = 500, capMs = 10_000 
         // One timer at a time, and none once resolved.
         const check = () => {
           const now = Date.now();
-          const waiting = current.some((hop) => hop.end === undefined && hop.response === undefined); // only a request without its response holds the step
+          const waiting = current.some((hop) => hop.end !== "failed" && !isComplete(hop));
           const quietAt = Math.max(lastEvent, stopped) + quietMs; // quiet counts from the call, so a request the step's action just sent can still show up
           if (closed || now >= stopped + capMs || (!waiting && now >= quietAt)) {
             step = undefined;
