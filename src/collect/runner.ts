@@ -143,7 +143,8 @@ export async function collect(config: AuditConfig, options: CollectOptions): Pro
   const commit = commitOf(process.env);
   // While the run lasts, a rejection nobody handles is almost always a promise a step left behind (a waitForResponse, a floating
   // waitFor), rejected when its context closed. Without a listener it would end the process and leave the working set on disk.
-  const leftover = (reason: unknown) => console.error(`a promise left by a step was rejected: ${firstLine(reason)}`);
+  // The listener hears every rejection of the process, so its line does not claim where the promise came from.
+  const leftover = (reason: unknown) => console.error(`unhandled promise rejection during the collection: ${firstLine(reason)}`);
   process.on("unhandledRejection", leftover);
   try {
     return await collectInto(config, options, commit);

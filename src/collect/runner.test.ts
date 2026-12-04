@@ -23,6 +23,8 @@ import { loadMapping, loadReferential } from "../referential/load.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
 import { type CollectOptions, assertBrowserInstalled, collect, commitOf, isRefusedRequest } from "./runner.ts";
 
+const CHILD_TIMEOUT_MS = 60_000; // a collection run apart takes seconds; one that hangs is killed
+
 test("a missing browser is said in one line, with the command", () => {
   assert.throws(() => assertBrowserInstalled("/nowhere/chrome"), { message: 'Chromium is not installed: run "npx playwright install chromium"' });
 });
@@ -232,15 +234,16 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
   async function collectApart(variant: "waitForResponse" | "waitFor") {
     const sortie = temporary();
     const modules = ["./runner.ts", "../../witness/audit.ts", "../../witness/server.ts"].map((path) => new URL(path, import.meta.url).href);
-    const { stdout, stderr } = await execute(process.execPath, ["--input-type=module", "-e", APART, ...modules, sortie, variant]);
+    // A hung child is killed (SIGTERM, on which Playwright closes its browser) before the test's own time-out ends the test.
+    const { stdout, stderr } = await execute(process.execPath, ["--input-type=module", "-e", APART, ...modules, sortie, variant], { timeout: CHILD_TIMEOUT_MS });
     const { listeners, directory } = JSON.parse(stdout) as { listeners: number[]; directory: string };
     return { listeners, lines: stderr.split("\n").filter((line) => line !== ""), jeu: readSet(directory).jeu };
   }
-  test("a promise a failing step leaves behind, rejected when its context closes, is one console line and the run goes on", async () => {
+  test("a promise a failing step leaves behind, rejected when its context closes, is one console line and the run goes on", { timeout: 2 * CHILD_TIMEOUT_MS }, async () => {
     const { listeners, lines, jeu: failed } = await collectApart("waitForResponse");
     assert.deepEqual(releves(failed, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste echec", "chromium-froid fiche ignore",
       "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
-    assert.deepEqual(lines.filter((line) => !line.startsWith("step ")), Array(2).fill("a promise left by a step was rejected: page.waitForResponse: Target page, context or browser has been closed"));
+    assert.deepEqual(lines.filter((line) => !line.startsWith("step ")), Array(2).fill("unhandled promise rejection during the collection: page.waitForResponse: Target page, context or browser has been closed"));
     assert.deepEqual(listeners, [0, 0]);
   });
   test("a step that fails after its requests were made leaves no evidence of them", async (t) => {
@@ -282,10 +285,10 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
       syncBuiltinESMExports();
     }
   });
-  test("so is a floating waitFor of a step that succeeds", async () => {
+  test("so is a floating waitFor of a step that succeeds", { timeout: 2 * CHILD_TIMEOUT_MS }, async () => {
     const { listeners, lines, jeu: floating } = await collectApart("waitFor");
     assert.deepEqual(releves(floating, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
-    assert.ok(lines.length > 0 && lines.every((line) => /^a promise left by a step was rejected: locator\.waitFor: [^\n]+$/.test(line)), lines.join("\n"));
+    assert.ok(lines.length > 0 && lines.every((line) => /^unhandled promise rejection during the collection: locator\.waitFor: [^\n]+$/.test(line)), lines.join("\n"));
     assert.deepEqual(listeners, [0, 0]);
   });
 });
