@@ -43,7 +43,10 @@ async function dnsEvidence(host: string, resolver: Resolver): Promise<HostEviden
       throw new Error(`${host}: ${code}`);
     }
   };
-  const [adresses_ipv4, adresses_ipv6] = await Promise.all([count(() => resolver.resolve4(host)), count(() => resolver.resolve6(host))]);
+  const a = count(() => resolver.resolve4(host));
+  const aaaa = count(() => resolver.resolve6(host));
+  await allOrFirstFailure([a, aaaa]); // both settled, and the A failure first, whatever the timings
+  const [adresses_ipv4, adresses_ipv6] = [await a, await aaaa];
   if (adresses_ipv4 + adresses_ipv6 === 0) throw new Error(`${host}: not found in DNS`); // IPv4-only would be a finding, a name nobody knows is not
   return { type: "hote.dns", charge: { hote: host, litteral: false, adresses_ipv4, adresses_ipv6 } };
 }

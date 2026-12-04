@@ -6,6 +6,7 @@ import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, type Server, type Socket, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createSecureContext, createServer as createTlsServer } from "node:tls";
 import { prepare } from "../evidence/types.ts";
 import { type HostEvidence, type Resolver, probeHosts } from "./hosts.ts";
@@ -194,4 +195,20 @@ test("an https origin on an IPv6 literal is reached without its brackets, and ke
   if (port === undefined) return t.skip("no IPv6 loopback on this machine");
   const evidence = acceptedByKernel(await probeHosts([`https://[::1]:${port}/`]));
   assert.deepEqual(evidence, [dns("[::1]", true, 0, 1), { type: "hote.tls", charge: { hote: "[::1]", port, protocole: "TLSv1.3" } }]);
+});
+
+// Fix round 1.
+
+test("both lookups of a host settle before its result is decided, and the A failure is reported first", OWN_TIMEOUT, async () => {
+  for (const slow of ["resolve4", "resolve6"] as const) {
+    let slowEnded = false;
+    const failing = (family: "resolve4" | "resolve6", code: string): Resolver[typeof family] => async () => {
+      await delay(family === slow ? 60 : 0);
+      if (family === slow) slowEnded = true;
+      throw dnsError(code);
+    };
+    const both: Resolver = { resolve4: failing("resolve4", "ESERVFAIL"), resolve6: failing("resolve6", "ECONNREFUSED") };
+    await assert.rejects(probeHosts(["http://a.test/"], { resolver: both }), /^Error: a\.test: ESERVFAIL$/, `${slow} slow`);
+    assert.equal(slowEnded, true, `${slow} is slow: a lookup is still running behind the failure`);
+  }
 });
