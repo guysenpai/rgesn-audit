@@ -241,6 +241,16 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual(lines.filter((line) => !line.startsWith("step ")), Array(2).fill("a promise left by a step was rejected: page.waitForResponse: Target page, context or browser has been closed"));
     assert.deepEqual(listeners, [0, 0]);
   });
+  test("a step that fails after its requests were made leaves no evidence of them", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const config = witnessAudit(witness.url);
+    const liste = config.parcours[0]!.etapes[1]!, original = liste.run;
+    liste.run = async (page) => { await original(page); throw new Error("after its requests"); };
+    const { jeu: late } = await run(config);
+    assert.deepEqual(releves(late, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste echec", "chromium-froid fiche ignore",
+      "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
+    assert.deepEqual(late.preuves.filter((p) => p.type === "reseau.requete" && p.perimetre.niveau === "ressource" && p.perimetre.etape !== "accueil"), []);
+  });
   test("so is a floating waitFor of a step that succeeds", async () => {
     const { listeners, lines, jeu: floating } = await collectApart("waitFor");
     assert.deepEqual(releves(floating, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
