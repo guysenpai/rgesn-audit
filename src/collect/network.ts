@@ -33,6 +33,11 @@ type Hop = {
 };
 
 const headerOf = (headers: Record<string, string>, name: string) => Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1];
+/** The content-encoding, lower-cased; null when the header is missing, empty or blank, which is no encoding. */
+const encodingOf = (headers: Record<string, string>) => {
+  const encoding = headerOf(headers, "content-encoding");
+  return encoding === undefined || encoding.trim() === "" ? null : encoding.toLowerCase();
+};
 // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
 const statusOf = (hop: Hop, response: Response) => hop.statuses[hop.statusIndex] ?? response.status;
 
@@ -41,7 +46,7 @@ function charge(hop: Hop, response: Response, statut: number, origine: string, t
     methode: hop.methode, url: hop.url, type_ressource: hop.type_ressource, statut,
     protocole: response.protocol?.toLowerCase() ?? "inconnu",
     type_mime: response.mimeType.toLowerCase() || null,
-    encodage: headerOf(response.headers, "content-encoding")?.toLowerCase() ?? null,
+    encodage: encodingOf(response.headers),
     origine, octets_transferes: Math.round(transferred), octets_decodes: decoded, entetes: response.headers,
   };
 }
@@ -64,7 +69,7 @@ function isComplete(hop: Hop): boolean {
   const length = headerOf(hop.response.headers, "transfer-encoding") === undefined ? headerOf(hop.response.headers, "content-length") : undefined;
   const declared = length !== undefined && /^\d+$/.test(length) ? Number(length) : undefined;
   if (statut === 204 || statut === 304 || declared === 0) return true;
-  return declared !== undefined && headerOf(hop.response.headers, "content-encoding") === undefined && hop.decoded >= declared;
+  return declared !== undefined && encodingOf(hop.response.headers) === null && hop.decoded >= declared;
 }
 
 /** The charge of a complete hop that got its response; undefined for any other, which the step counts in ignorees. */

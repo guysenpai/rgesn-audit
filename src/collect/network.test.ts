@@ -364,6 +364,19 @@ describe("network recorder, on events in any order", () => {
     emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 204, headers: { "transfer-encoding": "chunked", "content-length": "0" } }) });
     assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 2 });
   });
+  test("an empty or blank content-encoding is no encoding: the field is null, and a body that reached its length is complete", async () => {
+    const { recorder, emit, sent } = await scripted({ quietMs: 10, capMs: FAR_CAP });
+    recorder.startStep();
+    for (const [requestId, encoding] of [["empty", ""], ["blank", "  "]] as const) {
+      sent(requestId, `https://app.test/${requestId}`, { type: "Fetch" });
+      emit("responseReceived", { requestId, response: response(200, { encodedDataLength: 100, headers: { "Content-Encoding": encoding, "Content-Length": "42" } }) });
+      emit("dataReceived", { requestId, dataLength: 42, encodedDataLength: 42 }); // no loadingFinished
+    }
+    const started = Date.now();
+    const { requetes, ignorees } = await recorder.stopStep();
+    assert.ok(Date.now() - started < FAR_CAP / 2);
+    assert.deepEqual([requetes.map((r) => [r.url, r.encodage, r.octets_decodes]), ignorees], [[["https://app.test/empty", null, 42], ["https://app.test/blank", null, 42]], 0]);
+  });
   test("a failed or unfinished request is counted, and a step leaves no timer behind", async () => {
     const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
     const before = timers();
