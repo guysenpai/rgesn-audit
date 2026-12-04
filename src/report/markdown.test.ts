@@ -127,7 +127,7 @@ test("the table of measures has a row per step and profile in the order of the p
   const s = makeSet({ profils: ["chromium-froid", "chromium-chaud"], parcours: [{ id: "q", critique: true, etapes: ["b", "a"] }, { id: "p", critique: false, etapes: ["c"] }] });
   s.releve("reseau", "ok", { parcours: "q", etape: "a" }); s.requete({ parcours: "q", etape: "a" });
   const { text } = render(s);
-  const table = text.slice(text.indexOf("| Parcours"), text.indexOf("\n\nNœuds DOM"));
+  const table = text.slice(text.indexOf("| Parcours"), text.indexOf("\n\nNe sont pas observés"));
   assert.equal(table, [
     "| Parcours | Étape | Profil | Requêtes | Octets transférés |", "|---|---|---|---|---|",
     "| q | b | chromium-froid | non mesuré | non mesuré |", "| q | b | chromium-chaud | non mesuré | non mesuré |",
@@ -369,8 +369,36 @@ test("ignored requests are listed after the table of measures, per step and prof
   }
   const { text } = render(s);
   const measures = text.slice(text.indexOf("## Mesures"), text.indexOf("## Indicateurs"));
-  assert.ok(measures.includes(["| q | c | chromium-chaud | 0 | 0 |", "", "Requêtes ignorées (encore en cours ou en échec à la fin de l'étape) :",
-    "- Parcours `p`, étape `a`, profil `chromium-froid` : 2", "- Parcours `q`, étape `c`, profil `chromium-chaud` : 3", "",
+  assert.ok(measures.includes(["| q | c | chromium-chaud | 0 | 0 |", "", "Requêtes ignorées (sans réponse complète à la fin de l'étape, en échec, ou refusées à l'enregistrement) :",
+    "- Parcours `p`, étape `a`, profil `chromium-froid` : 2", "- Parcours `q`, étape `c`, profil `chromium-chaud` : 3", "", NOT_OBSERVED, "",
     "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."].join("\n")), measures);
-  assert.ok(!render(ipv6Set()).text.includes("Requêtes ignorées"));
+  const none = render(ipv6Set()).text;
+  assert.ok(!none.includes("Requêtes ignorées"));
+  assert.ok(none.includes(`| q | c | chromium-froid | 1 | 100 |\n\n${NOT_OBSERVED}\n\nNœuds DOM`), none); // after the table when none was ignored
+});
+
+// Final wave of part 2, B1.
+const NOT_OBSERVED = "Ne sont pas observés : les autres pages qu'un parcours ouvre (nouvel onglet, fenêtre), les workers, les service workers et les WebSocket.";
+test("under every requirement of nature mesure, the requests not judged: over steps and profiles, the sum of the largest count over the iterations", () => {
+  const profils = ["chromium-froid", "chromium-chaud"];
+  const ignored: Record<string, number> = { "chromium-froid p a 1": 2, "chromium-froid p a 2": 1, "chromium-chaud q c 2": 3 };
+  const s = makeSet({ iterations: 2, profils });
+  for (const profil of profils) {
+    for (const [parcours, etape] of [["p", "a"], ["p", "b"], ["q", "c"]] as const) {
+      for (const iteration of [1, 2]) s.releve("reseau", "ok", { profil, parcours, etape, iteration }, ignored[`${profil} ${parcours} ${etape} ${iteration}`] ?? 0);
+    }
+    s.releve("hote", "ok", { profil }, 4); // not a request of a step
+  }
+  for (const iteration of [1, 2]) s.requete({ ...A, iteration }, { url: "http://app.test/x" });
+  hostsOf(s, ["app.test"]);
+  s.declaration("declaration.reponse", { exigence: "3.3/https" }, "2027-01-01"); // conforme, against the measure
+  const { text } = render(s);
+  const said = "- Requêtes non jugées : 5 (voir « Mesures »).";
+  assert.deepEqual(requirementSection(text, "3.3/https").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.split(" : ")[0]), [
+    "- Parcours `p`, étape `a`, profil `chromium-froid`, itération 1", "- Parcours `p`, étape `a`, profil `chromium-froid`, itération 2", said.split(" : ")[0], "- Contradiction",
+  ]);
+  const requirements = Object.values(mapping.exigences).flat();
+  assert.ok(requirements.some(({ nature }) => nature !== "mesure"));
+  for (const { id, nature } of requirements) assert.equal(requirementSection(text, id).includes(`\n${said}\n`), nature === "mesure", id);
+  assert.ok(!render(ipv6Set()).text.includes("Requêtes non jugées"));
 });

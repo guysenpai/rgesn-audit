@@ -17,7 +17,8 @@ const NOT_RETAINED: Record<Exclude<NonNullable<RequirementResult["confirmation"]
   proposition_modifiee: "la proposition a changé depuis.", echue: "elle est échue.", decision_non_admise: "sa décision ne s'applique pas à cette proposition.",
 };
 
-type Context = { jeu: EvidenceSet; mapping: Mapping; date: string; findings: Map<Id, Finding>; order: (a: Finding, b: Finding) => number };
+// unjudged: the requests the network collector left out of the set, which no requirement of nature mesure could judge.
+type Context = { jeu: EvidenceSet; mapping: Mapping; date: string; findings: Map<Id, Finding>; order: (a: Finding, b: Finding) => number; unjudged: number };
 
 // A gap means that the four arguments do not belong together, or a bug of the engine: an error, never a blank in the report.
 function required<T>(value: T | null | undefined, message: string): T {
@@ -70,24 +71,32 @@ function headerBlocks({ id, entrees }: Evaluation): string[] {
   ].join("\n")];
 }
 
+type Cell = { parcours: string; etape: string; profil: string };
+/** Each step and profile as the plan lists them. */
+const cellsOf = ({ plan }: EvidenceSet): Cell[] =>
+  plan.parcours.flatMap((journey) => journey.etapes.flatMap((etape) => plan.profils.map(({ nom }) => ({ parcours: journey.id, etape: etape.id, profil: nom }))));
+
+/** The requests the network collector left out of each step and profile: the largest count over the iterations. */
+function ignoredOf(jeu: EvidenceSet): (Cell & { count: number })[] {
+  return cellsOf(jeu).map((cell) => ({ ...cell, count: Math.max(0, ...jeu.releves.filter((releve) => releve.collecteur === reseauRequete.collecteur
+    && releve.coord.profil === cell.profil && releve.perimetre.niveau === "etape" && releve.perimetre.parcours === cell.parcours && releve.perimetre.etape === cell.etape)
+    .map(({ ignorees }) => ignorees)) }));
+}
+
 // A row per step and profile as the plan lists them; the aggregates come sorted by name, not in that order.
-function measureBlocks({ agregats }: Evaluation, { plan, releves }: EvidenceSet): string[] {
+function measureBlocks({ agregats }: Evaluation, jeu: EvidenceSet): string[] {
   const value = (profil: string, parcours: string, etape: string, metrique: "requetes" | "octets_transferes") => {
     const aggregate = agregats.find((candidate) => candidate.profil === profil && candidate.parcours === parcours && candidate.etape === etape && candidate.metrique === metrique);
     if (aggregate === undefined) return "non mesuré";
     return aggregate.instable ? `${aggregate.mediane} (de ${aggregate.min} à ${aggregate.max})` : `${aggregate.mediane}`;
   };
-  const cells = plan.parcours.flatMap((journey) => journey.etapes.flatMap((etape) => plan.profils.map(({ nom }) => ({ parcours: journey.id, etape: etape.id, profil: nom }))));
-  const rows = cells.map(({ parcours, etape, profil }) =>
+  const rows = cellsOf(jeu).map(({ parcours, etape, profil }) =>
     `| ${parcours} | ${etape} | ${profil} | ${value(profil, parcours, etape, "requetes")} | ${value(profil, parcours, etape, "octets_transferes")} |`);
-  // The requests the network collector left out of a step, the largest count over the iterations.
-  const ignored = cells.flatMap(({ parcours, etape, profil }) => {
-    const most = Math.max(0, ...releves.filter((releve) => releve.collecteur === reseauRequete.collecteur && releve.coord.profil === profil && releve.perimetre.niveau === "etape"
-      && releve.perimetre.parcours === parcours && releve.perimetre.etape === etape).map(({ ignorees }) => ignorees));
-    return most > 0 ? [`- Parcours ${codeSpan(parcours)}, étape ${codeSpan(etape)}, profil ${codeSpan(profil)} : ${most}`] : [];
-  });
+  const ignored = ignoredOf(jeu).flatMap(({ parcours, etape, profil, count }) =>
+    (count > 0 ? [`- Parcours ${codeSpan(parcours)}, étape ${codeSpan(etape)}, profil ${codeSpan(profil)} : ${count}`] : []));
   return ["## Mesures", ["| Parcours | Étape | Profil | Requêtes | Octets transférés |", "|---|---|---|---|---|", ...rows].join("\n"),
-    ...(ignored.length > 0 ? [["Requêtes ignorées (encore en cours ou en échec à la fin de l'étape) :", ...ignored].join("\n")] : []),
+    ...(ignored.length > 0 ? [["Requêtes ignorées (sans réponse complète à la fin de l'étape, en échec, ou refusées à l'enregistrement) :", ...ignored].join("\n")] : []),
+    "Ne sont pas observés : les autres pages qu'un parcours ouvre (nouvel onglet, fenêtre), les workers, les service workers et les WebSocket.",
     "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."];
 }
 
@@ -175,7 +184,8 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   const proposalLines = motifLines("Service", result.motifs_proposition.filter((motif) => !shownMotifs.has(JSON.stringify(motif))));
   const { confirmation } = result;
   const unretained = confirmation === null || confirmation.statut === "retenue" ? [] : [`- Confirmation non retenue : ${NOT_RETAINED[confirmation.statut]}`];
-  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines,
+  const unjudged = requirement.nature === "mesure" && context.unjudged > 0 ? [`- Requêtes non jugées : ${context.unjudged} (voir « Mesures »).`] : [];
+  const bullets = [...shown.flatMap((finding) => findingLines(finding, jeu.plan.iterations)), ...proposalLines, ...unjudged,
     // The sentences name no cell, so what repeats from one step or iteration to the next is said once.
     ...new Set(result.contradictions.map((contradiction) => contradictionLine(contradiction, context))), ...unretained, ...readings];
   if (bullets.length > 0) blocks.push(bullets.join("\n"));
@@ -219,7 +229,8 @@ function unsplitBlocks(ids: readonly string[]): string[] {
 
 export function renderReport(evaluation: Evaluation, jeu: EvidenceSet, referentiel: Referential, mapping: Mapping): string {
   const criteria = new Map(referentiel.criteres.map((criterion) => [criterion.id, criterion]));
-  const context: Context = { jeu, mapping, date: evaluation.entrees.date_evaluation, findings: new Map(evaluation.constats.map((finding) => [finding.id, finding])), order: planOrder(jeu) };
+  const context: Context = { jeu, mapping, date: evaluation.entrees.date_evaluation, findings: new Map(evaluation.constats.map((finding) => [finding.id, finding])), order: planOrder(jeu),
+    unjudged: ignoredOf(jeu).reduce((sum, { count }) => sum + count, 0) };
   const split = evaluation.criteres.filter(({ exigences }) => exigences.length > 0);
   const unsplit = evaluation.criteres.filter(({ exigences }) => exigences.length === 0).map(({ id }) => id);
   return `${[
