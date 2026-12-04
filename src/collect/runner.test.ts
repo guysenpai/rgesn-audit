@@ -114,9 +114,10 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     for (const file of files) assert.ok(!readFileSync(join(file.parentPath, file.name), "utf8").includes("secret-detail"));
   });
-  test("a step that never ends is cut", async () => {
-    const { jeu: stuck } = await run(withStep("fiche", () => new Promise(() => {})), { stepTimeoutMs: 1500 });
-    assert.deepEqual(releves(stuck, "reseau").filter((line) => line.startsWith("chromium-froid")), ["chromium-froid accueil ok", "chromium-froid liste ok", "chromium-froid fiche echec"]);
+  // The stuck step is the first, so that no step that ends has to beat the time-out; a time-out that never fires is caught by the test's own.
+  test("a step that never ends is cut", { timeout: 60_000 }, async () => {
+    const { jeu: stuck } = await run(withStep("accueil", () => new Promise(() => {})), { stepTimeoutMs: 1500 });
+    assert.deepEqual(releves(stuck, "reseau").filter((line) => line.startsWith("chromium-froid")), ["chromium-froid accueil echec", "chromium-froid liste ignore", "chromium-froid fiche ignore"]);
   });
   test("hosts that cannot be probed: IPv6 and TLS are in error, HTTPS is still judged", async () => {
     const { jeu: blind } = await run(witnessAudit(witness.url), { probe: async () => { throw new Error("app.test: ESERVFAIL"); } });
