@@ -13,14 +13,14 @@ import { CHECKS } from "../checks/registry.ts";
 import { parseDeclarations } from "../declaration/yaml.ts";
 import { evaluate } from "../engine/evaluate.ts";
 import { hashOf } from "../evidence/canonical.ts";
-import { CanaryLeak } from "../evidence/kernel.ts";
-import type { EvidenceSet, Scope } from "../evidence/records.ts";
+import { CanaryLeak, openSet } from "../evidence/kernel.ts";
+import type { EvidenceSet, RawEvidence, Scope } from "../evidence/records.ts";
 import { readSet } from "../evidence/store.ts";
 import { EvidenceRefused } from "../evidence/types.ts";
 import type { AuditConfig } from "../journey/config.ts";
 import { loadMapping, loadReferential } from "../referential/load.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
-import { type CollectOptions, assertBrowserInstalled, collect, commitOf } from "./runner.ts";
+import { type CollectOptions, assertBrowserInstalled, collect, commitOf, isRefusedRequest } from "./runner.ts";
 
 test("a missing browser is said in one line, with the command", () => {
   assert.throws(() => assertBrowserInstalled("/nowhere/chrome"), { message: 'Chromium is not installed: run "npx playwright install chromium"' });
@@ -291,6 +291,44 @@ const { directory } = await collect(config, { sortie, outil: "0.1.0", quietMs: 2
 console.log(JSON.stringify({ listeners: [before, process.listenerCount("unhandledRejection")], directory }));
 await witness.close();
 `;
+
+test("only a refusal of a field of the request itself is counted; a refusal of the envelope the runner builds is a defect", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const writer = openSet({ directory });
+  writer.writePlan({ profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 1,
+    parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition: hashOf("a") }] }] });
+  writer.writeContext({ debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
+    environnement: { plateforme: "p", arch: "a", node: "n" }, configuration: { hotes_controles: ["app.test"], canaris: 0 } });
+  const request: RawEvidence = {
+    type: "reseau.requete", perimetre: { niveau: "etape", parcours: "p", etape: "a" }, coord: { profil: "chromium-froid", passe: "mesure", iteration: 1, seq: 1 },
+    charge: { methode: "GET", url: "https://app.test/", type_ressource: "Document", statut: 200, protocole: "h2", type_mime: "text/html", encodage: null,
+      origine: "reseau", octets_transferes: 1, octets_decodes: 1, entetes: {} },
+  };
+  writer.emit(request); // as it is, the kernel takes it
+  /** What the kernel throws for the request changed by `change`, given to the function that decides. */
+  const counted = (change: (raw: RawEvidence) => void) => {
+    const raw = structuredClone(request);
+    change(raw);
+    try {
+      writer.emit(raw);
+    } catch (error) {
+      return [error instanceof EvidenceRefused ? error.field : "not refused", isRefusedRequest(error)];
+    }
+    return assert.fail("the kernel took it");
+  };
+  assert.deepEqual([
+    counted((raw) => { raw.charge.methode = "PROPFIND"; }), counted((raw) => { raw.charge.type_mime = "text/x_y"; }),
+    counted((raw) => { raw.coord.seq = -1; }), counted((raw) => { raw.coord.iteration = 2; }), counted((raw) => { raw.coord.profil = "chromium-chaud"; }),
+    counted((raw) => { raw.perimetre = { niveau: "etape", parcours: "p", etape: "b" }; }), counted((raw) => { raw.validite = { expire_le: "2027-01-01" }; }),
+    counted((raw) => { raw.charge.ajout = 1; }), counted((raw) => { raw.type = "reseau.autre"; }),
+  ], [
+    ["methode", true], ["type_mime", true],
+    ["coord.seq", false], ["coord.iteration", false], ["coord.profil", false], ["perimetre.etape", false], ["validite", false], ["ajout", false], ["type", false],
+  ]);
+  assert.equal(isRefusedRequest(new Error("methode")), false);
+  writer.abort();
+});
 
 test("the commit is GITHUB_SHA when it is a full hash, null when it is absent or empty, and refused otherwise without being quoted", () => {
   const sha1 = "0123456789abcdef0123456789abcdef01234567", sha256 = "0123456789abcdef".repeat(4);

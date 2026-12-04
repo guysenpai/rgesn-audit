@@ -8,7 +8,7 @@ import { openSet } from "../evidence/kernel.ts";
 import type { SetWriter } from "../evidence/kernel.ts";
 import { REFERENCE_PROFILE, WARM_PROFILE } from "../evidence/records.ts";
 import type { Plan, RawEvidence } from "../evidence/records.ts";
-import { EvidenceRefused } from "../evidence/types.ts";
+import { EvidenceRefused, reseauRequete } from "../evidence/types.ts";
 import type { AuditConfig, Journey, Step } from "../journey/config.ts";
 import { type HostEvidence, probeHosts, within } from "./hosts.ts";
 import { type NetworkRecorder, attachNetwork } from "./network.ts";
@@ -41,6 +41,15 @@ export function commitOf(env: Record<string, string | undefined>): string | null
   if (sha === undefined || sha === "") return null;
   if (!COMMIT.test(sha)) throw new Error("GITHUB_SHA: expected 40 or 64 lowercase hexadecimal characters");
   return sha;
+}
+
+/**
+ * Whether the kernel refused the request itself, one of the fields of its type (an exotic method, say): the step counts it in ignorees.
+ * A refusal of the type, the scope, the coordinates or the expiry is of the envelope the runner builds, a defect of the tool; so is a
+ * charge key the type does not declare, which only the recorder could have added.
+ */
+export function isRefusedRequest(error: unknown): boolean {
+  return error instanceof EvidenceRefused && error.type === reseauRequete.type && Object.hasOwn(reseauRequete.champs, error.field);
 }
 
 /** The console gets one line per failure. */
@@ -99,7 +108,7 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
         try {
           writer.emit({ type: "reseau.requete", charge, perimetre: scope(step), coord: { ...coord, seq: preuves + 1 } });
         } catch (error) {
-          if (error instanceof EvidenceRefused) continue; // a request outside its type (an exotic method, say) is counted, not recorded
+          if (isRefusedRequest(error)) continue; // a request outside its type (an exotic method, say) is counted, not recorded
           throw error;
         }
         preuves += 1;
