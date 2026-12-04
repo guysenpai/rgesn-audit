@@ -353,6 +353,17 @@ describe("network recorder, on events in any order", () => {
     partial.emit("dataReceived", { requestId: "odd", dataLength: 159, encodedDataLength: 159 });
     assert.deepEqual(await partial.recorder.stopStep(), { requetes: [], ignorees: 5 });
   });
+  test("a chunked answer that also announces a length is complete only when its loading finished", async () => {
+    // Transfer-Encoding overrides Content-Length (RFC 9112): the length says nothing of the body, even a length of 0.
+    const { recorder, emit, sent } = await scripted({ quietMs: 10, capMs: 50 });
+    recorder.startStep();
+    sent("both", "https://app.test/both", { type: "Fetch" });
+    emit("responseReceived", { requestId: "both", response: response(200, { encodedDataLength: 204, headers: { "Transfer-Encoding": "chunked", "Content-Length": "42" } }) });
+    emit("dataReceived", { requestId: "both", dataLength: 42, encodedDataLength: 42 });
+    sent("zero", "https://app.test/zero", { type: "Fetch" });
+    emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 204, headers: { "transfer-encoding": "chunked", "content-length": "0" } }) });
+    assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 2 });
+  });
   test("a failed or unfinished request is counted, and a step leaves no timer behind", async () => {
     const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
     const before = timers();

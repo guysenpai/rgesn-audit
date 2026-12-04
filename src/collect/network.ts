@@ -60,7 +60,8 @@ function isComplete(hop: Hop): boolean {
   if (hop.end !== undefined) return hop.end === "finished";
   if (!hop.response) return false;
   const statut = statusOf(hop, hop.response);
-  const length = headerOf(hop.response.headers, "content-length");
+  // A chunked body ignores its content-length (RFC 9112), whatever it says.
+  const length = headerOf(hop.response.headers, "transfer-encoding") === undefined ? headerOf(hop.response.headers, "content-length") : undefined;
   const declared = length !== undefined && /^\d+$/.test(length) ? Number(length) : undefined;
   if (statut === 204 || statut === 304 || declared === 0) return true;
   return declared !== undefined && headerOf(hop.response.headers, "content-encoding") === undefined && hop.decoded >= declared;
