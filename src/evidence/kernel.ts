@@ -145,6 +145,19 @@ function findLeak(read: (file: string) => string, canaries: readonly string[]): 
   return undefined;
 }
 
+// The working directories of the sets still open, removed if the process exits before they are closed or aborted (an uncaught exception,
+// process.exit): an interruption leaves no unchecked records behind. One listener for them all, there only while one is open.
+const openDirectories = new Set<string>();
+const removeOpen = () => { for (const dir of openDirectories) rmSync(dir, { recursive: true, force: true }); };
+function track(dir: string) {
+  if (openDirectories.size === 0) process.on("exit", removeOpen);
+  openDirectories.add(dir);
+}
+function untrack(dir: string) {
+  openDirectories.delete(dir);
+  if (openDirectories.size === 0) process.off("exit", removeOpen);
+}
+
 export function openSet(options: KernelOptions): SetWriter {
   const canaries = options.canaries ?? [];
   canaries.forEach((canary, rank) => {
@@ -157,6 +170,7 @@ export function openSet(options: KernelOptions): SetWriter {
   const dir = join(sets, `.en-cours-${randomBytes(4).toString("hex")}`);
   mkdirSync(sets, { recursive: true });
   mkdirSync(dir); // not recursive: a name that is already taken must fail, not reuse the files of another run
+  track(dir);
   for (const file of [FILES.contextes, FILES.releves, FILES.preuves, FILES.preuves_internes]) writeFileSync(join(dir, file), "");
 
   let plan: Plan | undefined;
@@ -164,6 +178,11 @@ export function openSet(options: KernelOptions): SetWriter {
   let ended = false;
   const releves = new Map<string, Releve>(); // by collector, coord and scope
   const written = new Map<Id, Evidence>();
+
+  const end = () => {
+    ended = true;
+    untrack(dir);
+  };
 
   const alive = (method: string) => {
     if (ended) throw new Error(`${method}: set is closed or aborted`);
@@ -174,7 +193,7 @@ export function openSet(options: KernelOptions): SetWriter {
     return { plan, context };
   };
   const abort = () => {
-    ended = true; // first: a removal that fails must not leave the set usable
+    end(); // first: a removal that fails must not leave the set usable
     rmSync(dir, { recursive: true, force: true }); // after close the working directory is gone: a closed set is never touched
   };
   // A close that fails ends the set. A removal that fails too must not hide why (a canary leak above all): it becomes the cause.
@@ -309,7 +328,7 @@ export function openSet(options: KernelOptions): SetWriter {
       // The same id is the same content: keep what is there.
       if (existsSync(directory)) rmSync(dir, { recursive: true, force: true });
       else renameSync(dir, directory);
-      ended = true;
+      end();
       return { id, directory };
     },
     abort,

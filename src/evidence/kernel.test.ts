@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -720,4 +721,39 @@ test("unknown evidence types are warned about in the order of their names, and k
   const { jeu, avertissements } = readSet(writeSetByHand(tmp(), ["z.z", "hote.dns", "x.y", "toString", "x.y"]));
   assert.deepEqual(jeu.preuves.map((evidence) => evidence.type), ["hote.dns"]);
   assert.deepEqual(avertissements, ['unknown evidence type "toString": 1 record ignored', 'unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 record ignored']);
+});
+
+test("a set still open when its process exits is removed, and the clean-up is taken back by close and abort, whether close succeeds or fails", { timeout: 60_000 }, () => {
+  const directory = tmp();
+  // A process of its own, where no other set is open: it closes a set, aborts one, fails to close one, then ends with a fourth still open.
+  const program = `
+const [kernel, directory] = process.argv.slice(1);
+const { openSet } = await import(kernel);
+const { readdirSync } = await import("node:fs");
+const open = (canaries = []) => {
+  const set = openSet({ directory, canaries });
+  set.writePlan({ profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 1,
+    parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition: "sha256:" + "0".repeat(64) }] }] });
+  set.writeContext({ debut: "2026-12-02T10:00:00.000Z", ancrage: { commit: null }, outil: "0.1.0", collecteurs: { reseau: 1 }, navigateur: null,
+    environnement: { plateforme: "test", arch: "test", node: "24" }, configuration: { hotes_controles: ["app.test"], canaris: canaries.length } });
+  return set;
+};
+const listeners = [process.listenerCount("exit")];
+const closed = open();
+listeners.push(process.listenerCount("exit"));
+closed.close();
+open().abort();
+const leaking = open(["camille-martin"]);
+leaking.emit(${JSON.stringify(requete("https://app.test/salaries/camille-martin"))});
+try { leaking.close(); } catch {}
+listeners.push(process.listenerCount("exit"));
+open().emit(${JSON.stringify(requete("https://app.test/app.js"))});
+console.log(JSON.stringify({ listeners, jeux: readdirSync(directory + "/jeux").sort() }));
+`;
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", program, new URL("./kernel.ts", import.meta.url).href, directory], { encoding: "utf8", timeout: 30_000 });
+  const { listeners, jeux } = JSON.parse(output) as { listeners: number[]; jeux: string[] };
+  assert.deepEqual(listeners, [0, 1, 0]);
+  const [closed] = jeux.filter((name) => !name.startsWith(".en-cours-"));
+  assert.deepEqual(jeux.map((name) => (name === closed ? "closed" : name.replace(/[0-9a-f]+$/, "*"))).sort(), [".en-cours-*", "closed"]); // the open set was there
+  assert.deepEqual(readdirSync(join(directory, "jeux")), [closed]);
 });

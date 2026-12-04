@@ -55,7 +55,8 @@ export function isRefusedRequest(error: unknown): boolean {
 /** The console gets one line per failure. */
 const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
 
-type Settings = { writer: SetWriter; stepTimeoutMs: number; quietMs?: number; capMs?: number };
+// halt throws what was thrown outside any promise during the run, if anything was: the run ends at the next step.
+type Settings = { writer: SetWriter; stepTimeoutMs: number; quietMs?: number; capMs?: number; halt: () => void };
 
 /** Plays a journey in a new context and records each step; returns the URLs of the requests the kernel accepted. */
 async function playJourney(browser: Browser, journey: Journey, profile: Plan["profils"][number], iteration: number, settings: Settings): Promise<string[]> {
@@ -86,12 +87,14 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
           warmUp.startStep();
           await play(step, first);
           await warmUp.stopStep(); // what it recorded is discarded
+          settings.halt();
         }
         await first.close();
       }
       page = await context.newPage();
       recorder = await attachNetwork(page, network);
     } catch (error) {
+      settings.halt();
       // In the warm profile, what the steps of the first pass did can break what follows them (a step that closes its context, say).
       if (profile.session !== "chaude") throw error;
       fail(0, played, error, ", warm-up pass");
@@ -103,11 +106,13 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
       try {
         await play(step, page);
       } catch (error) {
+        settings.halt();
         fail(index, step, error);
         break;
       }
       // The evidence of a step is handed over once it succeeded: a relevé echec vouches for none.
       const { requetes, ignorees } = await recorder.stopStep();
+      settings.halt();
       let preuves = 0;
       for (const charge of requetes) {
         try {
@@ -150,15 +155,21 @@ export async function collect(config: AuditConfig, options: CollectOptions): Pro
   // waitFor), rejected when its context closed. Without a listener it would end the process and leave the working set on disk.
   // The listener hears every rejection of the process, so its line does not claim where the promise came from.
   const leftover = (reason: unknown) => console.error(`unhandled promise rejection during the collection: ${firstLine(reason)}`);
+  // An exception thrown outside any promise (by a page's event handler, say) would end the process and leave the working set unchecked
+  // on disk. The first one ends the run instead: the set is removed, the browser closed, and collect rejects with it.
+  let thrown: { error: unknown } | undefined;
+  const uncaught = (error: unknown) => { thrown ??= { error }; };
   process.on("unhandledRejection", leftover);
+  process.on("uncaughtException", uncaught);
   try {
-    return await collectInto(config, options, commit);
+    return await collectInto(config, options, commit, () => { if (thrown !== undefined) throw thrown.error; });
   } finally {
     process.off("unhandledRejection", leftover);
+    process.off("uncaughtException", uncaught);
   }
 }
 
-async function collectInto(config: AuditConfig, options: CollectOptions, commit: string | null): Promise<{ id: Id; directory: string }> {
+async function collectInto(config: AuditConfig, options: CollectOptions, commit: string | null, halt: () => void): Promise<{ id: Id; directory: string }> {
   const canaris = config.canaris ?? [];
   const iterations = config.iterations ?? 1; // defineAudit fills no default
   const now = options.now ?? (() => new Date());
@@ -178,7 +189,7 @@ async function collectInto(config: AuditConfig, options: CollectOptions, commit:
         environnement: { plateforme: process.platform, arch: process.arch, node: process.versions.node },
         configuration: { hotes_controles: config.hotes_controles ?? [new URL(config.url).hostname], canaris: canaris.length },
       });
-      const settings: Settings = { writer, stepTimeoutMs: options.stepTimeoutMs ?? 60_000, quietMs: options.quietMs, capMs: options.capMs };
+      const settings: Settings = { writer, stepTimeoutMs: options.stepTimeoutMs ?? 60_000, quietMs: options.quietMs, capMs: options.capMs, halt };
       for (const profile of PROFILES) {
         const urls: string[] = [];
         for (let iteration = 1; iteration <= iterations; iteration += 1) {
@@ -193,6 +204,7 @@ async function collectInto(config: AuditConfig, options: CollectOptions, commit:
     } finally {
       await browser.close(); // before close(): a canary leak ends the run with the browser already shut
     }
+    halt();
     return writer.close();
   } catch (error) {
     // A removal that fails must not hide why the run failed: it becomes the cause, as in the kernel's own close.
