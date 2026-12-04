@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, type Server, type Socket, createServer as createNetServer } from "node:net";
@@ -177,12 +178,16 @@ test("every probe settles before the first failure in order is thrown", OWN_TIME
   await closedAll();
 });
 
-test("the server name is sent for a name and left out for an IP literal", OWN_TIMEOUT, async () => {
-  const names: string[] = [];
+/** A TLS server that records the server names the clients send (none is recorded when a client sends none). */
+async function listenRecordingNames(names: string[]) {
   const context = createSecureContext(credentials);
   const server = createTlsServer({ ...credentials, SNICallback: (name, callback) => { names.push(name); callback(null, context); } });
   servers.push(server);
-  const port = await listen(server);
+  return listen(server);
+}
+test("the server name is sent for a name and left out for an IP literal", OWN_TIMEOUT, async () => {
+  const names: string[] = [];
+  const port = await listenRecordingNames(names);
   await probeHosts([`https://localhost:${port}/`], { resolver: resolver({ localhost: [["127.0.0.1"], "ENODATA"] }) });
   await probeHosts([`https://127.0.0.1:${port}/`]);
   assert.deepEqual(names, ["localhost"]);
@@ -245,4 +250,13 @@ test("a DNS lookup is bounded by timeoutMs, and its timer is cleared whatever th
   assert.ok(timers() <= timersBefore, "a timer is pending after an answer");
   await assert.rejects(probeHosts(["http://a.test/"], { resolver: resolver({ "a.test": ["ESERVFAIL", "ENODATA"] }), timeoutMs: 600_000 }), /^Error: a\.test: ESERVFAIL$/);
   assert.ok(timers() <= timersBefore, "a timer is pending after an error");
+});
+
+test("the server name has no trailing dot, and the host of the evidence keeps it", OWN_TIMEOUT, async (t) => {
+  if (await lookup("localhost.").then(() => false, () => true)) return t.skip("this machine does not resolve a name with a trailing dot");
+  const names: string[] = [];
+  const port = await listenRecordingNames(names);
+  const evidence = await probeHosts([`https://localhost.:${port}/`], { resolver: resolver({ "localhost.": [["127.0.0.1"], "ENODATA"] }) });
+  assert.deepEqual(names, ["localhost"]);
+  assert.deepEqual(evidence.map((e) => [e.type, e.charge.hote]), [["hote.dns", "localhost."], ["hote.tls", "localhost."]]);
 });

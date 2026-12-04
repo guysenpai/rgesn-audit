@@ -67,8 +67,9 @@ async function dnsEvidence(host: string, resolver: Resolver, timeoutMs: number):
 function tlsEvidence({ hote, port }: Origin, timeoutMs: number): Promise<HostEvidence> {
   return new Promise((resolve, reject) => {
     const address = unbracketed(hote);
+    // The server name has no trailing dot (RFC 6066), as a browser sends it; the host, in the evidence and in the messages, keeps it.
     // rejectUnauthorized is off: the probe only reads the version negotiated and sends nothing (T20). It is the one place a certificate is not checked.
-    const socket = connect({ host: address, port, ...(isIP(address) === 0 ? { servername: hote } : {}), rejectUnauthorized: false });
+    const socket = connect({ host: address, port, ...(isIP(address) === 0 ? { servername: hote.replace(/\.$/, "") } : {}), rejectUnauthorized: false });
     const timer = setTimeout(() => socket.destroy(timedOut()), timeoutMs);
     // The timer is cleared and the socket destroyed before the promise settles, whatever the way out: nothing outlives the probe.
     const end = () => { clearTimeout(timer); socket.destroy(); };
