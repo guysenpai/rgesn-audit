@@ -92,7 +92,10 @@ async function allOrFirstFailure<T>(tasks: Promise<T>[]): Promise<T[]> {
   });
 }
 
-/** Rejects when one host cannot be probed: half a picture would pass for a full one. */
+/**
+ * Rejects when one host cannot be probed: half a picture would pass for a full one. `timeoutMs` bounds each DNS lookup and each TLS
+ * handshake; the lookups run together, then the handshakes together, so a probe takes at worst about twice `timeoutMs`.
+ */
 export async function probeHosts(urls: readonly string[], options: { resolver?: Resolver; timeoutMs?: number } = {}): Promise<HostEvidence[]> {
   const { resolver = new dnsPromises.Resolver(), timeoutMs = 10_000 } = options;
   try {
