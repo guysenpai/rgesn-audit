@@ -11,7 +11,7 @@ import type { Plan, RawEvidence } from "../evidence/records.ts";
 import { EvidenceRefused } from "../evidence/types.ts";
 import type { AuditConfig, Journey, Step } from "../journey/config.ts";
 import { type HostEvidence, probeHosts, within } from "./hosts.ts";
-import { attachNetwork } from "./network.ts";
+import { type NetworkRecorder, attachNetwork } from "./network.ts";
 
 export type CollectOptions = {
   sortie: string;                 // the .constat directory
@@ -63,21 +63,26 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
   };
   const context = await browser.newContext();
   try {
-    if (profile.session === "chaude") {
-      // T16: a first visit fills the cache of the context, unrecorded; the visit that is recorded comes back on a new page.
-      const first = await context.newPage();
-      for (const step of journey.etapes) {
-        try {
+    let page: Page, recorder: NetworkRecorder;
+    let played = journey.etapes[0]!; // the last step the warm-up pass played, which the console names if the pass fails
+    try {
+      if (profile.session === "chaude") {
+        // T16: a first visit fills the cache of the context, unrecorded; the visit that is recorded comes back on a new page.
+        const first = await context.newPage();
+        for (const step of journey.etapes) {
+          played = step;
           await play(step, first);
-        } catch (error) {
-          fail(0, step, error, ", warm-up pass");
-          return [];
         }
+        await first.close();
       }
-      await first.close();
+      page = await context.newPage();
+      recorder = await attachNetwork(page, { quietMs: settings.quietMs, capMs: settings.capMs });
+    } catch (error) {
+      // In the warm profile, what the steps of the first pass did can break what follows them (a step that closes its context, say).
+      if (profile.session !== "chaude") throw error;
+      fail(0, played, error, ", warm-up pass");
+      return [];
     }
-    const page = await context.newPage();
-    const recorder = await attachNetwork(page, { quietMs: settings.quietMs, capMs: settings.capMs });
     const urls: string[] = [];
     for (const [index, step] of journey.etapes.entries()) {
       recorder.startStep();

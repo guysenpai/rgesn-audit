@@ -251,6 +251,19 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
       "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
     assert.deepEqual(late.preuves.filter((p) => p.type === "reseau.requete" && p.perimetre.niveau === "ressource" && p.perimetre.etape !== "accueil"), []);
   });
+  test("a step that closes its own context fails the warm-up pass, and the collection goes on", async (t) => {
+    const lines = t.mock.method(console, "error", () => {});
+    const config = witnessAudit(witness.url);
+    const fiche = config.parcours[0]!.etapes[2]!, original = fiche.run;
+    fiche.run = async (page) => { await original(page); await page.context().close(); };
+    const { jeu: closed } = await run(config);
+    assert.deepEqual(releves(closed, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste ok", "chromium-froid fiche ok",
+      "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
+    assert.deepEqual(releves(closed, "hote"), ["chromium-froid service ok", "chromium-chaud service ok"]);
+    const [line, ...others] = lines.mock.calls.map((call) => String(call.arguments[0]));
+    assert.deepEqual(others, []);
+    assert.match(line ?? "", /^step consulter-salaries\/fiche \(chromium-chaud, iteration 1, warm-up pass\) failed: [^\n]*closed$/);
+  });
   test("so is a floating waitFor of a step that succeeds", async () => {
     const { listeners, lines, jeu: floating } = await collectApart("waitFor");
     assert.deepEqual(releves(floating, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
