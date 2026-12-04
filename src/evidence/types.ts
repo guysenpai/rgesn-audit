@@ -66,7 +66,8 @@ export const reseauRequete = defineType({
       "WebSocket", "Manifest", "SignedExchange", "Ping", "CSPViolationReport", "Preflight", "FedCM", "Other"] },
     statut: entier,
     protocole: { classe: "enum", motif: /^[a-z0-9.\/+-]+$/ },
-    type_mime: { classe: "enum", motif: /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/, nullable: true },
+    // The characters RFC 6838 (4.2) allows in a type and a subtype name, lower-cased as the recorder writes them.
+    type_mime: { classe: "enum", motif: /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/, nullable: true },
     encodage: { classe: "enum", motif: /^[a-z0-9, -]+$/, nullable: true },
     origine: { classe: "enum", valeurs: ["reseau", "revalidation", "cache"] },
     octets_transferes: entier,

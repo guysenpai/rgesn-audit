@@ -377,7 +377,7 @@ test("only a refusal of a field of the request itself is counted; a refusal of t
     return assert.fail("the kernel took it");
   };
   assert.deepEqual([
-    counted((raw) => { raw.charge.methode = "PROPFIND"; }), counted((raw) => { raw.charge.type_mime = "text/x_y"; }),
+    counted((raw) => { raw.charge.methode = "PROPFIND"; }), counted((raw) => { raw.charge.type_mime = "text/x y"; }),
     counted((raw) => { raw.coord.seq = -1; }), counted((raw) => { raw.coord.iteration = 2; }), counted((raw) => { raw.coord.profil = "chromium-chaud"; }),
     counted((raw) => { raw.perimetre = { niveau: "etape", parcours: "p", etape: "b" }; }), counted((raw) => { raw.validite = { expire_le: "2027-01-01" }; }),
     counted((raw) => { raw.charge.ajout = 1; }), counted((raw) => { raw.type = "reseau.autre"; }),

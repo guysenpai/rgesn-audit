@@ -109,6 +109,14 @@ test("an enum with a pattern accepts what the pattern matches", () => {
   assert.throws(() => request({ type_mime: "text" }), /type_mime/);
   assert.throws(() => request({ encodage: "gzip;q=1" }), /encodage/);
 });
+test("a MIME type is accepted with every character RFC 6838 allows in a type and a subtype name, and refused with any other", () => {
+  for (const type_mime of ["text/x_y", "application/vnd.ms-excel", "application/x-www-form-urlencoded", "image/svg+xml", "a!#$&^_.+-/b!#$&^_.+-", "application/3gpdash-qoe-report+xml"]) {
+    assert.equal(request({ type_mime }).charge.type_mime, type_mime);
+  }
+  for (const type_mime of ["text", "text/x y", "text/x@y", "text/x;y", "text/html; charset=utf-8", "Text/HTML", "text/x/y", "/x", "text/", "text/x*y"]) {
+    assert.throws(() => request({ type_mime }), /type_mime/, type_mime);
+  }
+});
 test("na is a confirmation, not an answer", () => {
   assert.throws(() => declaration("declaration.reponse", { ...reponse, decision: "na" }), /"decision"/);
   assert.equal(declaration("declaration.confirmation", confirmation).charge.decision, "na");
