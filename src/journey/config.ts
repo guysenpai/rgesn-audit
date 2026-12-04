@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright";
@@ -83,7 +83,7 @@ function checkAudit(value: unknown): void {
       if (typeof host !== "string" || asHost(host) !== host) fail(`hotes_controles[${index}]`, "expected a host name in lowercase, without scheme, port or path");
     });
     // Without it the service's own requests would count as third-party, and the criteria about third parties would judge nothing.
-    if (!hosts.includes(new URL(config.url).hostname)) fail("hotes_controles", "does not hold the host of url");
+    if (!hosts.includes(new URL(config.url).hostname)) fail("hotes_controles", "does not hold the host of url, as `new URL(url).hostname` writes it");
   }
   if (config.canaris !== undefined) checkList("canaris", config.canaris).forEach((canary, index) => {
     if (typeof canary !== "string") fail(`canaris[${index}]`, "expected a string");
@@ -99,30 +99,35 @@ export function defineAudit(config: AuditConfig): AuditConfig {
   return config;
 }
 
-// A missing file is an answer (null); any other failure to read it is not, and names the file.
-function readIfPresent(file: string): string | null {
+// A missing file is an answer (null); any other failure to read it is not, and names the file, and the field when the user wrote one.
+function readIfPresent(file: string, field: boolean): string | null {
   try {
     return readFileSync(file, "utf8");
   } catch (error) {
     const code = error instanceof Error && "code" in error ? String(error.code) : "unknown error";
     if (code === "ENOENT") return null;
-    throw new Error(`declarations: cannot read ${file} (${code})`, { cause: error });
+    throw new Error(`${field ? "declarations: " : ""}cannot read ${file} (${code})`, { cause: error });
   }
 }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Imports the default export of a config file. `yaml` is the text of the declarations file, null when the default file does not exist. */
 export async function loadConfig(path: string): Promise<{ config: AuditConfig; yaml: string | null }> {
   const file = resolve(path);
-  const imported = await import(pathToFileURL(file).href);
+  // Checked first: a module the file itself imports may be missing too, which is an error of the file.
+  if (!existsSync(file)) throw new Error(`no configuration file at ${path}`);
+  // Whatever importing it raises (a syntax error, an error of its own code, defineAudit on a wrong description) says which file.
+  const imported = await import(pathToFileURL(file).href).catch((error: unknown) => { throw new Error(`${path}: ${messageOf(error)}`, { cause: error }); });
   if (!("default" in imported)) throw new Error(`no default export in ${path}`);
   let config: AuditConfig;
   try {
     config = defineAudit(imported.default); // what the file exports is checked, whatever it is
   } catch (error) {
-    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); // which file is wrong
+    throw new Error(`${path}: ${messageOf(error)}`, { cause: error }); // which file is wrong
   }
   const declarations = resolve(dirname(file), config.declarations ?? DEFAULT_DECLARATIONS);
-  const yaml = readIfPresent(declarations);
+  const yaml = readIfPresent(declarations, config.declarations !== undefined);
   if (yaml === null && config.declarations !== undefined) throw new Error(`declarations: no file at ${declarations}`);
   return { config, yaml };
 }

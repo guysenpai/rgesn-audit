@@ -3,7 +3,8 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseDeclarations } from "../declaration/yaml.ts";
 import { loadMapping } from "../referential/load.ts";
 import { type AuditConfig, defineAudit, loadConfig } from "./config.ts";
@@ -160,4 +161,32 @@ test("loadConfig names the declarations file it cannot read", async (t) => {
   mkdirSync(join(directory, "sub"));
   writeFileSync(join(directory, "dossier.config.ts"), 'export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }], declarations: "sub" };\n');
   await assert.rejects(loadConfig(join(directory, "dossier.config.ts")), (error: Error) => error.message === `declarations: cannot read ${join(directory, "sub")} (EISDIR)`);
+});
+
+// Final wave of part 2, B5.
+test("loadConfig says when there is no configuration file, and names the file in front of any error raised while it is imported", async (t) => {
+  const directory = scratch(t);
+  const absent = join(directory, "absent.config.ts");
+  await assert.rejects(loadConfig(absent), { message: `no configuration file at ${absent}` });
+  const defineAuditUrl = JSON.stringify(pathToFileURL(resolve("src/journey/config.ts")).href);
+  const cases: [name: string, source: string, rest: RegExp][] = [
+    ["syntax.config.ts", "export default {\n", /^.+$/],
+    ["throws.config.ts", 'throw new Error("from the file");\n', /^from the file$/],
+    ["defines.config.ts", `import { defineAudit } from ${defineAuditUrl};\nexport default defineAudit({ url: "ftp://app.test", parcours: [] });\n`, /^url: expected an absolute http or https URL$/],
+    ["imports.config.ts", 'import "./missing.ts";\nexport default {};\n', /missing\.ts/], // a module the file imports is missing, not the file
+  ];
+  for (const [name, source, rest] of cases) {
+    const file = join(directory, name);
+    writeFileSync(file, source);
+    await assert.rejects(loadConfig(file), (error: Error) => error.message.startsWith(`${file}: `) && rest.test(error.message.slice(file.length + 2)) && error.cause instanceof Error, name);
+  }
+});
+test("loadConfig names the default declarations file it cannot read, without a field the user did not write", async (t) => {
+  const directory = scratch(t);
+  mkdirSync(join(directory, "ecoconception.yaml"));
+  writeFileSync(join(directory, "defaut.config.ts"), 'export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }] };\n');
+  await assert.rejects(loadConfig(join(directory, "defaut.config.ts")), { message: `cannot read ${join(directory, "ecoconception.yaml")} (EISDIR)` });
+});
+test("the missing host of the url says which form to write", () => {
+  assert.throws(broken((c) => { c.hotes_controles = ["cdn.test"]; }), { message: "hotes_controles: does not hold the host of url, as `new URL(url).hostname` writes it" });
 });
