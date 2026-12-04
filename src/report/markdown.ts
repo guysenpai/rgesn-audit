@@ -1,5 +1,6 @@
 // The Markdown report of an evaluation: a pure function of its four arguments, with no clock and no file. Everything it prints
 // is already masked in the evaluation and in the set, so it prints what is there and never rebuilds a URL.
+import { hostOf, ofType, requestOf } from "../checks/network.ts";
 import type { Contradiction, CriterionResult, Evaluation, Finding, Issue, Motif, RequirementResult, Verdict } from "../engine/types.ts";
 import { compareText } from "../evidence/canonical.ts";
 import type { Id } from "../evidence/canonical.ts";
@@ -64,10 +65,15 @@ function oneYearLater(date: string): string {
 
 // Header, measures, indicators
 
-function headerBlocks({ id, entrees }: Evaluation): string[] {
+// What was audited: the hosts under control, and the others the requests went to, which only 3.3 judges.
+function headerBlocks({ id, entrees }: Evaluation, jeu: EvidenceSet): string[] {
+  const controlled = jeu.contextes.flatMap(({ configuration }) => configuration.hotes_controles);
+  const others = [...new Set(ofType(jeu.preuves, reseauRequete.type).map((evidence) => hostOf(requestOf(evidence).url)))].filter((host) => !controlled.includes(host)).sort(compareText);
   return ["# Constat — rapport d'audit", [
     `- Jeu de preuves : \`${entrees.jeu}\``, `- Évaluation : \`${id}\``,
     `- Référentiel : ${entrees.rgesn}, découpage ${entrees.mapping_rev}`, `- Date d'évaluation : ${entrees.date_evaluation}`,
+    `- Hôtes sous contrôle : ${controlled.map(codeSpan).join(", ")}`,
+    ...(others.length > 0 ? [`- Autres hôtes rencontrés (jugés par 3.3 seulement) : ${others.map(codeSpan).join(", ")}`] : []),
   ].join("\n")];
 }
 
@@ -234,7 +240,7 @@ export function renderReport(evaluation: Evaluation, jeu: EvidenceSet, referenti
   const split = evaluation.criteres.filter(({ exigences }) => exigences.length > 0);
   const unsplit = evaluation.criteres.filter(({ exigences }) => exigences.length === 0).map(({ id }) => id);
   return `${[
-    ...headerBlocks(evaluation), ...measureBlocks(evaluation, jeu), ...indicatorBlocks(evaluation), "## Critères",
+    ...headerBlocks(evaluation, jeu), ...measureBlocks(evaluation, jeu), ...indicatorBlocks(evaluation), "## Critères",
     ...split.flatMap((result) => criterionBlocks(required(criteria.get(result.id), `criterion ${result.id} is not in the referential`), result, context)),
     ...unsplitBlocks(unsplit),
   ].join("\n\n")}\n`;

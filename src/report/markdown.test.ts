@@ -31,6 +31,17 @@ test("the header names the set, the evaluation and the mapping", () => {
   assert.ok(text.startsWith("# Constat — rapport d'audit\n"));
   for (const line of [`- Jeu de preuves : \`${evaluation.entrees.jeu}\``, `- Évaluation : \`${evaluation.id}\``, "- Référentiel : rgesn@2024, découpage 2", "- Date d'évaluation : 2026-12-02"]) assert.ok(text.includes(line), line);
 });
+test("the header says which hosts are under control, then the other hosts the requests went to, sorted and once each", () => {
+  const header = (text: string) => text.slice(0, text.indexOf("## Mesures"));
+  const own = header(report().text);
+  assert.ok(own.includes("- Date d'évaluation : 2026-12-02\n- Hôtes sous contrôle : `app.test`\n\n"), own);
+  assert.ok(!own.includes("Autres hôtes"));
+  const s = makeSet({ hotes_controles: ["app.test", "static.app.test"] }); s.relevesOk();
+  for (const url of ["https://static.app.test/a.css", "https://cdn.test/lib.js", "https://cdn.test/other.js", "http://api.other.test:8080/x", "https://app.test/"]) s.requete(A, { url });
+  hostsOf(s, ["app.test", "static.app.test", "cdn.test", "api.other.test"]);
+  assert.ok(header(render(s).text).includes(["- Date d'évaluation : 2026-12-02", "- Hôtes sous contrôle : `app.test`, `static.app.test`",
+    "- Autres hôtes rencontrés (jugés par 3.3 seulement) : `api.other.test`, `cdn.test`", ""].join("\n")), header(render(s).text));
+});
 test("physical measures come first, then the three indicators", () => {
   const { text } = report();
   assert.ok(text.indexOf("## Mesures") < text.indexOf("## Indicateurs") && text.indexOf("## Indicateurs") < text.indexOf("## Critères"));
