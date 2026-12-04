@@ -8,9 +8,9 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { type Browser, type Page, chromium } from "playwright";
 import { startWitness } from "../../witness/server.ts";
-import { prepare } from "../evidence/types.ts";
+import { evidenceType, prepare } from "../evidence/types.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
-import { type RawRequest, attachNetwork } from "./network.ts";
+import { type RawRequest, attachNetwork, resourceTypes } from "./network.ts";
 
 describe("network recorder", { skip: SKIP_BROWSER }, () => {
   let browser: Browser, witness: Awaited<ReturnType<typeof startWitness>>;
@@ -226,6 +226,12 @@ async function scripted(options: { quietMs: number; capMs: number }) {
 const response = (status: number, more: object = {}) => ({ status, protocol: "http/1.1", mimeType: "text/css", headers: {}, fromDiskCache: false, encodedDataLength: 0, ...more });
 
 describe("network recorder, on events in any order", () => {
+  test("the resource types are read from the type, and a type without them is refused", () => {
+    const type = evidenceType("reseau.requete");
+    assert.deepEqual(resourceTypes(type), type.champs.type_ressource?.valeurs);
+    const withoutList = { ...type, champs: { ...type.champs, type_ressource: { classe: "enum" as const, motif: /^[A-Za-z]+$/ } } };
+    assert.throws(() => resourceTypes(withoutList), { message: "reseau.requete: type_ressource has no list of values" });
+  });
   test("what Chromium may leave out or spell otherwise gets the value the type expects", async () => {
     const { recorder, emit, sent } = await scripted({ quietMs: 0, capMs: 1000 });
     recorder.startStep();

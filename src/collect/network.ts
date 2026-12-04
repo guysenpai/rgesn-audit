@@ -2,6 +2,7 @@
 // kernel. It writes nothing and prints nothing: a URL, a header or an error text may hold personal data.
 import type { Page } from "playwright";
 import { evidenceType } from "../evidence/types.ts";
+import type { EvidenceType } from "../evidence/types.ts";
 
 /** The charge of a reseau.requete before masking: every field of the type except url_jetons. */
 export type RawRequest = Record<string, unknown>;
@@ -10,10 +11,13 @@ export type NetworkRecorder = {
   stopStep(): Promise<{ requetes: RawRequest[]; ignorees: number }>; // waits for the network to be quiet (T17)
 };
 
-// A type without its list is a broken registry: every request would silently become "Other".
-const valeurs = evidenceType("reseau.requete").champs.type_ressource?.valeurs;
-if (valeurs === undefined) throw new Error("reseau.requete: type_ressource has no list of values");
-const RESOURCE_TYPES: readonly string[] = valeurs;
+/** The values of type_ressource, read from the type. A type without its list is a broken registry, not "Other" for every request. */
+export function resourceTypes(type: EvidenceType): readonly string[] {
+  const valeurs = type.champs.type_ressource?.valeurs;
+  if (valeurs === undefined) throw new Error(`${type.type}: type_ressource has no list of values`);
+  return valeurs;
+}
+const RESOURCE_TYPES = resourceTypes(evidenceType("reseau.requete"));
 
 /** The part of a CDP Network.Response that the charge reads. */
 type Response = { status: number; headers: Record<string, string>; mimeType: string; protocol?: string; fromDiskCache?: boolean; encodedDataLength: number };
