@@ -258,8 +258,6 @@ test("only critical cells must be covered: nothing on a non-critical cell still 
   assert.deepEqual([resultat.etat, resultat.empreinte_proposition], ["a_confirmer", STUB_FINGERPRINT]);
 });
 
-// Fix round 1.
-
 test("a proposal does not cover a cell where an iteration was never measured, even confirmed", () => {
   const s = makeSet({ iterations: 2 }); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); // iteration 1 only
   s.requete(A, { statut: 202 }); s.requete(B, { statut: 202 });
@@ -290,8 +288,6 @@ test("case c comes before case e: a proposal on a non-critical cell stays among 
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.provenance, resultat.verdict_propose], ["evalue", "conforme", "mesure", null]);
   assert.deepEqual(constats.filter((c) => c.force === "propose").map((c) => [c.issue, c.perimetre]), [["non_conforme", { niveau: "etape", ...C }]]);
 });
-
-// Fix round 2.
 
 // 2 iterations: a and b measured at both with nothing to judge; c only at iteration 1, with this statut.
 const incompleteC = (statut: number) => {

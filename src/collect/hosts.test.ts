@@ -203,8 +203,6 @@ test("an https origin on an IPv6 literal is reached without its brackets, and ke
   assert.deepEqual(evidence, [dns("[::1]", true, 0, 1), { type: "hote.tls", charge: { hote: "[::1]", port, protocole: "TLSv1.3" } }]);
 });
 
-// Fix round 1.
-
 test("both lookups of a host settle before its result is decided, and the A failure is reported first", OWN_TIMEOUT, async () => {
   for (const slow of ["resolve4", "resolve6"] as const) {
     let slowEnded = false;

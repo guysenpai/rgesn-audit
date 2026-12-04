@@ -229,8 +229,6 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual([readdirSync(sortie), browsers, counts()], [[], [], listeners]);
   });
 
-  // Fix round 1.
-
   /**
    * Collects the witness in a process of its own, with the step liste replaced by `variant`, and reads its set back. A process of its own:
    * node:test fails a test on any unhandled rejection, whoever handles it, while a user's process only dies of one that nobody handles.

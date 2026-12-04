@@ -189,7 +189,6 @@ test("a list key left empty is not a list, and a parser error without a position
   assert.match(erreurs[0]!, /^invalid YAML: Unresolved alias/);
 });
 
-// Fix round 1.
 test("a value that is blank once trimmed is refused like an empty one, and a value that is not is kept as written", () => {
   for (const blank of ['" "', '"   "', '"\\t"', '"\\u00a0"']) {
     assert.deepEqual(parse(entry({ par: blank })).erreurs, ['reponses[0] (1.3/contact-publie): field "par": expected a non-empty string'], blank);

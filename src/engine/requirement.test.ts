@@ -194,8 +194,6 @@ test("what a check returns is checked where it enters", () => {
   assert.throws(() => run(jeu, [returning({ preuves: [dns.id] })], faux), new RegExp(`faux@1.*${dns.id}`));
 });
 
-// Fix round 1.
-
 // Two iterations, the reseau relevé at iteration 1 only; the hote relevé of the profile is ok.
 const firstIterationOnly = () => {
   const s = makeSet({ iterations: 2 }); for (const cell of [A, B, C]) s.releve("reseau", "ok", cell); s.releve("hote", "ok"); s.requete(A); s.requete(B);
