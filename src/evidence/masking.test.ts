@@ -115,7 +115,6 @@ test("a canary with a lone surrogate is not found and does not throw", () => {
   assert.deepEqual(findCanaries("abc", ["\ud800", "abc"]), [1]);
 });
 
-// Final wave, A8.
 test("a percent run that is not UTF-8 is read byte by byte, as Latin-1", () => {
   assert.deepEqual(findCanaries("?n=Zo%E9-Martin", ["Zoé-Martin", "Jean-Dupont"]), [0]);
   assert.deepEqual(findCanaries("?a=%E0%A4&n=O%27Brien", ["O'Brien"]), [0]); // a truncated sequence next to a real hit
@@ -145,7 +144,7 @@ test("the search never throws and ends, whatever the text", () => {
   }
 });
 
-// Final wave, A9: stricter than the list of ADR-001 D9.
+// stricter than the list of ADR-001 D9.
 test("an id followed by an extension is masked and keeps its extension; the token is the id's", () => {
   const avatar = "3f2b8c1e9a4d4e2b8c1e9a4d4e2b8c1e";
   assert.deepEqual(maskUrl("https://h.fr/factures/4521.pdf", tokenize), { url: "https://h.fr/factures/{id}.pdf", jetons: [tokenize("4521")] });

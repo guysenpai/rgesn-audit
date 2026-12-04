@@ -324,7 +324,7 @@ test("a proposed non_conforme does not cover an incomplete critical cell, even c
   assert.deepEqual([resultat.etat, resultat.verdict, resultat.confirmation], ["non_evalue", null, null]);
 });
 
-// Final wave, B2: a confirmation decides only what the proposal allows.
+// a confirmation decides only what the proposal allows.
 test("a confirmation decides only what the proposal allows: the table of each proposed verdict and each decision", () => {
   // A proposed conforme (202 in both critical cells), non_conforme (203 in one) or na (nothing to judge).
   const proposals = { conforme: [202, 202], non_conforme: [202, 203], na: [] } as const;

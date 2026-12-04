@@ -195,7 +195,6 @@ test("a scope covers itself, and never one of another parcours or etape", () => 
   assert.ok(!covers({ niveau: "parcours", parcours: "p" }, service) && !covers(step, { niveau: "parcours", parcours: "p" }));
 });
 
-// Final wave, A5.
 test("an integer of a charge is never negative: bytes, ports, statuses and counts", () => {
   for (const field of ["statut", "octets_transferes", "octets_decodes"]) {
     assert.throws(() => request({ [field]: -1 }), { message: `reseau.requete: field "${field}" is outside its class (entier)` });
@@ -205,7 +204,6 @@ test("an integer of a charge is never negative: bytes, ports, statuses and count
   assert.throws(() => prepare({ type: "hote.tls", coord, perimetre: service, charge: { hote: "app.test", port: -443, protocole: "TLSv1.3" } }, tokenize), /"port"/);
 });
 
-// Final wave, A6.
 test("a refusal of prepare is an EvidenceRefused that carries the type and the field, with the message unchanged", () => {
   const refused = (run: () => unknown, type: string, field: string, message: string) =>
     assert.throws(run, (error: unknown) => error instanceof EvidenceRefused && error.type === type && error.field === field && error.message === message, message);
@@ -216,7 +214,6 @@ test("a refusal of prepare is an EvidenceRefused that carries the type and the f
   refused(() => prepare({ type: "x.y", coord, perimetre: step, charge: {} }, tokenize), "x.y", "type", 'unknown evidence type "x.y"');
 });
 
-// Final wave, B5.
 test("defineType refuses a motif with the m flag, whose ^ and $ match at every line", () => {
   assert.throws(() => defineType({ ...blank, champs: { code: { classe: "enum", motif: /^foo$/m } } }), { message: 't.x: field "code" has a motif with the m flag, whose ^ and $ match at every line' });
 });

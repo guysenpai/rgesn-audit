@@ -317,7 +317,7 @@ test("a path that goes up after a link is where the files really go, and the set
   assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before);
 });
 
-// Final wave, C7: a third party and TLS evidence, end to end. The application app.test is https, compressed, cached, on TLS 1.3 with
+// a third party and TLS evidence, end to end. The application app.test is https, compressed, cached, on TLS 1.3 with
 // IPv6; the third party cdn.test serves an uncompressed script, downloaded again on a new access, over TLS 1.2 without IPv6. It also
 // serves one image in clear: 3.3/https cites https@1 only, which a third party all in https cannot fail.
 function writeThirdPartySet(sortie: string) {

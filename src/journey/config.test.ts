@@ -98,7 +98,6 @@ const more: [string, (config: any) => void, RegExp][] = [
   ["a hole among the hosts", (c) => { c.hotes_controles = ["app.test"]; c.hotes_controles.length = 2; }, /^hotes_controles\[1\]: /],
   ["declarations that are not a path", (c) => { c.declarations = 3; }, /^declarations/],
   ["empty declarations", (c) => { c.declarations = ""; }, /^declarations/],
-  // Final wave of part 2, C1.
   ["delais that are not an object", (c) => { c.delais = 5000; }, /^delais: expected an object/],
   ["a typo in delais", (c) => { c.delais = { etape: 5000 }; }, /^delais: unknown field "etape"/],
   ["a zero step time-out", (c) => { c.delais = { etape_ms: 0 }; }, /^delais\.etape_ms: expected an integer of at least 1/],
@@ -171,7 +170,6 @@ test("loadConfig names the declarations file it cannot read", async (t) => {
   await assert.rejects(loadConfig(join(directory, "dossier.config.ts")), (error: Error) => error.message === `declarations: cannot read ${join(directory, "sub")} (EISDIR)`);
 });
 
-// Final wave of part 2, B5.
 test("loadConfig says when there is no configuration file, and names the file in front of any error raised while it is imported", async (t) => {
   const directory = scratch(t);
   const absent = join(directory, "absent.config.ts");

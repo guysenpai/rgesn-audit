@@ -102,7 +102,7 @@ test("an outcome cites the requests and the host evidence it read, with motifs t
   assert.deepEqual([proposed.issue, proposed.force, proposed.motifs.filter(({ code }) => !ipv6.motifs.includes(code))], ["conforme", "propose", []]);
 });
 
-// Final wave, B1: the proposal of ipv6 names the hosts it covers, so its fingerprint follows them (ADR-001 D5).
+// the proposal of ipv6 names the hosts it covers, so its fingerprint follows them (ADR-001 D5).
 test("ipv6: a confirmation retained for one host is a modified proposal once a second host appears", () => {
   const IPV6 = requirement("3.3/ipv6", { nature: "mesure", maille: "etape", checks: ["ipv6@1"] });
   const build = (hosts: string[], fingerprint?: string | null) => {

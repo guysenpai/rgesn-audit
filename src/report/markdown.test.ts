@@ -338,7 +338,6 @@ test("the fiche is cited once per criterion, after its requirements, with its li
   assert.ok(text.indexOf("#### 9.1/b") < text.indexOf(cited));
 });
 
-// Final wave, C1.
 test("a confirmation that is not retained says why, after the contradictions; a retained one says nothing of the kind", () => {
   const confirmed = (charge: Record<string, unknown>, expire_le = "2027-01-01") => {
     const s = ipv6Set();
@@ -359,7 +358,6 @@ test("a confirmation that is not retained says why, after the contradictions; a 
   assert.ok(!confirmed({}).some((line) => line.startsWith("- Confirmation non retenue")));
 });
 
-// Final wave, C2.
 test("a proposed verdict has its reading of Constat too: 6.3 with nothing under control proposes na", () => {
   const s = makeSet(); s.relevesOk();
   for (const cell of [A, B, C]) s.requete(cell, { url: "https://cdn.test/lib.js", encodage: null }); // a third party's text: not judged by 6.3
@@ -369,7 +367,6 @@ test("a proposed verdict has its reading of Constat too: 6.3 with nothing under 
   assert.ok(section.includes("\n- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. "), section);
 });
 
-// Final wave, C4.
 test("ignored requests are listed after the table of measures, per step and profile in the order of the plan, with the largest count over the iterations", () => {
   const profils = ["chromium-froid", "chromium-chaud"];
   const ignored: Record<string, number> = { "chromium-froid p a 1": 2, "chromium-froid p a 2": 1, "chromium-chaud q c 2": 3 };
@@ -390,7 +387,6 @@ test("ignored requests are listed after the table of measures, per step and prof
   assert.ok(none.includes(`| q | c | chromium-froid | 1 | 100 |\n\n${NOT_OBSERVED}\n\nNœuds DOM`), none); // after the table when none was ignored
 });
 
-// Final wave of part 2, B1.
 const NOT_OBSERVED = "Ne sont pas observés : les autres pages qu'un parcours ouvre (nouvel onglet, fenêtre), les workers, les service workers et les WebSocket.";
 test("under every requirement of nature mesure, the requests not judged: over steps and profiles, the sum of the largest count over the iterations", () => {
   const profils = ["chromium-froid", "chromium-chaud"];
@@ -416,7 +412,6 @@ test("under every requirement of nature mesure, the requests not judged: over st
   assert.ok(!render(ipv6Set()).text.includes("Requêtes non jugées"));
 });
 
-// Final wave of part 2, B3.
 test("a failed collection says where: the relevés in échec after what is not observed, the service first, then the steps, profiles and iterations of the plan", () => {
   const profils = ["chromium-froid", "chromium-chaud"];
   const s = makeSet({ iterations: 2, profils });

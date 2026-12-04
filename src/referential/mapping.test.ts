@@ -57,7 +57,7 @@ test("rejects a check listed twice in a requirement", () => {
   assert.deepEqual(errors, ["exigences.6.3[0] (6.3/compression-texte): checks: compression-texte@1 is listed twice"]);
 });
 
-// Final wave, B4: T15 is a rule of the mapping, checked where the mapping enters.
+// T15 is a rule of the mapping, checked where the mapping enters.
 test("a requirement of maille service cannot cite a check", () => {
   const service = { ...req, maille: "service", checks: ["https@1", "ipv6@1"] };
   assert.deepEqual(validateMapping({ ...base, exigences: { "6.3": [service] } }, IDS),

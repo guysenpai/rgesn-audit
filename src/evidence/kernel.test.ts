@@ -517,7 +517,7 @@ test("a set is ended even when abort cannot delete its directory", { skip: proce
   assert.throws(() => set.emit(requete("https://app.test/")), /set is closed or aborted/);
 });
 
-// Final wave, A1: the coordinates and the validity follow the type.
+// the coordinates and the validity follow the type.
 const dnsCharge = { hote: "app.test", litteral: false, adresses_ipv4: 1, adresses_ipv6: 0 };
 const answerCharge = { exigence: "6.3/compression-texte", decision: "conforme", justification: "j", par: "p", le: "2026-12-02" };
 const nowhere = { profil: null, passe: null, iteration: null } as const;
@@ -583,7 +583,7 @@ test("a relevé sits where its collector's evidence lives: reseau in a step, hot
   assert.equal(readSet(set.close().directory).jeu.releves.length, 3);
 });
 
-// Final wave, A2: the counts of a relevé are checked at close.
+// the counts of a relevé are checked at close.
 test("a relevé that counts other than what its collector wrote in its cell fails the run, names the collector and the cell, and deletes the set", () => {
   const { directory, set } = open();
   set.emit(requete("https://app.test/a", 1));
@@ -623,7 +623,7 @@ test("the counts are checked before the canary search", () => {
   assert.throws(() => set.close(), (error: unknown) => !(error instanceof CanaryLeak) && /counts 2 evidence, 1 written/.test(String(error)));
 });
 
-// Final wave, A3: the context is checked where it is written.
+// the context is checked where it is written.
 test("controlled hosts go through the host class: stored lower-cased, refused by their index and never their value", () => {
   const withHosts = (hotes_controles: string[]): ContextInput => ({ ...contextInput, configuration: { ...contextInput.configuration, hotes_controles } });
   const set = fresh();
@@ -656,7 +656,7 @@ test("a relevé is of a collector of the context, at the context's version", () 
   assert.throws(() => reseauOnly.record({ ...releveInput, collecteur: "hote", coord: { ...releveInput.coord, iteration: null }, perimetre: service }), { message: "version: not the version of this collector in the context" });
 });
 
-// Final wave, A4: a plan must be auditable.
+// a plan must be auditable.
 test("a plan without a journey, a journey without a step, or a plan without a critical journey is refused", () => {
   const journey = planInput.parcours[0]!;
   const cases: [PlanInput, string][] = [
@@ -671,7 +671,7 @@ test("a plan without a journey, a journey without a step, or a plan without a cr
   }
 });
 
-// Final wave, A6: a collector can tell a refused evidence by its class, not by its message.
+// a collector can tell a refused evidence by its class, not by its message.
 test("an evidence refused by the kernel is an EvidenceRefused that carries its type and the field, with the message unchanged", () => {
   const { set } = open();
   const base = requete("https://app.test/");
@@ -687,7 +687,6 @@ test("an evidence refused by the kernel is an EvidenceRefused that carries its t
   assert.equal(readSet(set.close().directory).jeu.preuves.length, 1);
 });
 
-// Final wave, A7.
 test("a canary leak is still the error when the working directory cannot be removed", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
   const { directory, set } = write({ canaries: ["camille-martin"], urls: ["https://app.test/x/camille-martin"] });
   const sets = join(directory, "jeux");
