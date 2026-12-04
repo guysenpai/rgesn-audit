@@ -413,3 +413,25 @@ test("under every requirement of nature mesure, the requests not judged: over st
   for (const { id, nature } of requirements) assert.equal(requirementSection(text, id).includes(`\n${said}\n`), nature === "mesure", id);
   assert.ok(!render(ipv6Set()).text.includes("Requêtes non jugées"));
 });
+
+// Final wave of part 2, B3.
+test("a failed collection says where: the relevés in échec after what is not observed, the service first, then the steps, profiles and iterations of the plan", () => {
+  const profils = ["chromium-froid", "chromium-chaud"];
+  const s = makeSet({ iterations: 2, profils });
+  for (const profil of profils) {
+    for (const iteration of [1, 2]) {
+      s.releve("reseau", "ok", { profil, parcours: "p", etape: "a", iteration });
+      s.releve("reseau", profil === "chromium-chaud" ? "echec" : "ok", { profil, parcours: "p", etape: "b", iteration });
+      s.releve("reseau", profil === "chromium-froid" && iteration === 2 ? "echec" : "ignore", { profil, parcours: "q", etape: "c", iteration });
+    }
+  }
+  s.releve("hote", "ok", { profil: "chromium-froid" }); s.releve("hote", "echec", { profil: "chromium-chaud" }); s.releve("declaration", "echec");
+  const { text } = render(s);
+  const measures = text.slice(text.indexOf("## Mesures"), text.indexOf("## Indicateurs"));
+  assert.ok(measures.includes([NOT_OBSERVED, "", "Relevés en échec :", "- déclarations", "- hôtes : profil `chromium-chaud`",
+    "- réseau : parcours `p`, étape `b`, profil `chromium-chaud`, itération 1", "- réseau : parcours `p`, étape `b`, profil `chromium-chaud`, itération 2",
+    "- réseau : parcours `q`, étape `c`, profil `chromium-froid`, itération 2", "", "Nœuds DOM"].join("\n")), measures);
+  const once = makeSet(); once.releve("reseau", "echec", A); once.releve("hote", "ok");
+  assert.ok(render(once).text.includes("Relevés en échec :\n- réseau : parcours `p`, étape `a`, profil `chromium-froid`\n\n"));
+  assert.ok(!render(ipv6Set()).text.includes("Relevés en échec"));
+});

@@ -103,7 +103,23 @@ function measureBlocks({ agregats }: Evaluation, jeu: EvidenceSet): string[] {
   return ["## Mesures", ["| Parcours | Étape | Profil | Requêtes | Octets transférés |", "|---|---|---|---|---|", ...rows].join("\n"),
     ...(ignored.length > 0 ? [["Requêtes ignorées (sans réponse complète à la fin de l'étape, en échec, ou refusées à l'enregistrement) :", ...ignored].join("\n")] : []),
     "Ne sont pas observés : les autres pages qu'un parcours ouvre (nouvel onglet, fenêtre), les workers, les service workers et les WebSocket.",
-    "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."];
+    ...failedBlocks(jeu), "Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés."];
+}
+
+const COLLECTOR_LABELS: Record<string, string> = { reseau: "réseau", hote: "hôtes", declaration: "déclarations" };
+
+/** Where the collection failed: a bullet per relevé echec, in the order of the plan. */
+function failedBlocks(jeu: EvidenceSet): string[] {
+  const failed = jeu.releves.filter(({ statut }) => statut === "echec")
+    .map((releve) => ({ ...releve, profil: releve.coord.profil, iteration: releve.coord.iteration })).sort(planOrder(jeu));
+  if (failed.length === 0) return [];
+  return [["Relevés en échec :", ...failed.map(({ collecteur, perimetre, profil, iteration }) => {
+    const { parcours, etape } = stepOf(perimetre);
+    const where = [...(parcours === null ? [] : [`parcours ${codeSpan(parcours)}`]), ...(etape === null ? [] : [`étape ${codeSpan(etape)}`]),
+      ...(profil === null ? [] : [`profil ${codeSpan(profil)}`]), ...(iteration !== null && jeu.plan.iterations > 1 ? [`itération ${iteration}`] : [])];
+    const label = required(COLLECTOR_LABELS[collecteur], `collector ${collecteur} has no label`);
+    return where.length === 0 ? `- ${label}` : `- ${label} : ${where.join(", ")}`;
+  })].join("\n")];
 }
 
 // The score counts in quarter points: a point of the referential is four of them. No separator of thousands, no locale.
@@ -126,12 +142,15 @@ function indicatorBlocks({ indicateurs }: Evaluation): string[] {
 const stepOf = (scope: Scope): { parcours: string | null; etape: string | null } =>
   ({ parcours: scope.niveau === "service" ? null : scope.parcours, etape: scope.niveau === "etape" || scope.niveau === "ressource" ? scope.etape : null });
 
+/** What sits somewhere in the plan: a finding, or a relevé with its coordinates brought up. */
+type Placed = { id: Id; perimetre: Scope; profil: string | null; iteration: number | null };
+
 /** The bullets are in the order of the plan, never of the hashes: the service first, then the steps, then the profiles, then the iterations. */
-function planOrder({ plan }: EvidenceSet): Context["order"] {
+function planOrder({ plan }: EvidenceSet): (a: Placed, b: Placed) => number {
   const steps = plan.parcours.flatMap((journey) => journey.etapes.map((etape) => [journey.id, etape.id]));
-  const rank = (finding: Finding): [number, number, number] => {
-    const { parcours, etape } = stepOf(finding.perimetre);
-    return [steps.findIndex(([journey, step]) => journey === parcours && step === etape), plan.profils.findIndex(({ nom }) => nom === finding.profil), finding.iteration ?? 0];
+  const rank = (placed: Placed): [number, number, number] => {
+    const { parcours, etape } = stepOf(placed.perimetre);
+    return [steps.findIndex(([journey, step]) => journey === parcours && step === etape), plan.profils.findIndex(({ nom }) => nom === placed.profil), placed.iteration ?? 0];
   };
   return (a, b) => {
     const [stepA, profileA, iterationA] = rank(a), [stepB, profileB, iterationB] = rank(b);
