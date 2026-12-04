@@ -98,6 +98,12 @@ const more: [string, (config: any) => void, RegExp][] = [
   ["a hole among the hosts", (c) => { c.hotes_controles = ["app.test"]; c.hotes_controles.length = 2; }, /^hotes_controles\[1\]: /],
   ["declarations that are not a path", (c) => { c.declarations = 3; }, /^declarations/],
   ["empty declarations", (c) => { c.declarations = ""; }, /^declarations/],
+  // Final wave of part 2, C1.
+  ["delais that are not an object", (c) => { c.delais = 5000; }, /^delais: expected an object/],
+  ["a typo in delais", (c) => { c.delais = { etape: 5000 }; }, /^delais: unknown field "etape"/],
+  ["a zero step time-out", (c) => { c.delais = { etape_ms: 0 }; }, /^delais\.etape_ms: expected an integer of at least 1/],
+  ["half a millisecond of quiet", (c) => { c.delais = { calme_ms: 0.5 }; }, /^delais\.calme_ms: expected an integer of at least 1/],
+  ["a cap written as text", (c) => { c.delais = { plafond_ms: "10000" }; }, /^delais\.plafond_ms: expected an integer of at least 1/],
 ];
 for (const [name, change, pattern] of more) test(`refuses: ${name}`, () => assert.throws(broken(change), (error: Error) => pattern.test(error.message)));
 test("refuses what is not an object", () => {
@@ -111,6 +117,8 @@ test("accepts what the rules allow", () => {
     (c: any) => { twoJourneys(c); },
     (c: any) => { c.url = "http://[::1]:8787"; c.hotes_controles = ["[::1]"]; },
     (c: any) => { c.url = "https://App.Test:8443/salaries"; c.hotes_controles = ["cdn.test", "app.test"]; }, // the host of a URL is lower-cased, with no port
+    (c: any) => { c.delais = {}; },
+    (c: any) => { c.delais = { etape_ms: 1, calme_ms: 500, plafond_ms: 120_000 }; },
   ]) assert.doesNotThrow(broken(change));
 });
 

@@ -16,9 +16,12 @@ export type AuditConfig = {
   iterations?: number;        // default 1
   canaris?: string[];         // values that must never reach the set
   declarations?: string;      // path of the yaml file, relative to the config file; default "ecoconception.yaml"
+  // The durations of a collection: a step's time-out (default 60000), the quiet that ends a step (500) and its cap (10000).
+  delais?: { etape_ms?: number; calme_ms?: number; plafond_ms?: number };
 };
 
 const DEFAULT_DECLARATIONS = "ecoconception.yaml";
+const DELAYS = ["etape_ms", "calme_ms", "plafond_ms"] as const;
 
 // The message starts with the path of the field and says why. It holds no value that was written (a canary above all), except the name of an unknown field.
 function fail(path: string, reason: string): never {
@@ -33,6 +36,8 @@ function checkObject(path: string, value: unknown): Record<string, unknown> {
   if (!isPlainObject(value)) fail(path, "expected an object");
   return value;
 }
+
+const isAtLeastOne = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 // Array.from visits a hole as undefined, which each element check then refuses; forEach and map would skip it.
 function checkList(path: string, value: unknown): unknown[] {
@@ -68,7 +73,7 @@ function checkJourney(path: string, value: unknown, seen: Set<string>): boolean 
 
 function checkAudit(value: unknown): void {
   const config = checkObject("", value);
-  checkFields("", config, ["url", "hotes_controles", "parcours", "iterations", "canaris", "declarations"]);
+  checkFields("", config, ["url", "hotes_controles", "parcours", "iterations", "canaris", "declarations", "delais"]);
   if (typeof config.url !== "string" || !URL.canParse(config.url) || !/^https?:$/.test(new URL(config.url).protocol)) fail("url", "expected an absolute http or https URL");
   const journeys = checkList("parcours", config.parcours);
   if (journeys.length === 0) fail("parcours", "expected at least one journey");
@@ -76,7 +81,7 @@ function checkAudit(value: unknown): void {
   const critical = journeys.map((journey, index) => checkJourney(`parcours[${index}]`, journey, names));
   if (!critical.includes(true)) fail("parcours", "expected a critical journey: with none, nothing could be conforme"); // the kernel refuses such a plan
   const { iterations } = config;
-  if (iterations !== undefined && !(typeof iterations === "number" && Number.isSafeInteger(iterations) && iterations >= 1)) fail("iterations", "expected an integer of at least 1");
+  if (iterations !== undefined && !isAtLeastOne(iterations)) fail("iterations", "expected an integer of at least 1");
   if (config.hotes_controles !== undefined) {
     const hosts = checkList("hotes_controles", config.hotes_controles);
     hosts.forEach((host, index) => {
@@ -91,6 +96,11 @@ function checkAudit(value: unknown): void {
     if (defect !== undefined) fail(`canaris[${index}]`, `the canary ${defect}`);
   });
   if (config.declarations !== undefined && (typeof config.declarations !== "string" || config.declarations === "")) fail("declarations", "expected the path of a file");
+  if (config.delais !== undefined) {
+    const delais = checkObject("delais", config.delais);
+    checkFields("delais", delais, DELAYS);
+    for (const name of DELAYS) if (delais[name] !== undefined && !isAtLeastOne(delais[name])) fail(`delais.${name}`, "expected an integer of at least 1");
+  }
 }
 
 /** Returns the description it is given, after checking it; throws on the first field that is wrong. */

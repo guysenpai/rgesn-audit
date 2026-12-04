@@ -20,6 +20,7 @@ export async function audit(options: { config: string; sortie: string }): Promis
   const { preuves, erreurs } = yaml === null ? { preuves: [], erreurs: [] } : parseDeclarations(yaml, loadMapping());
   // Before the browser starts: a fault of the declarations would otherwise be found after the whole collection.
   if (erreurs.length > 0) throw new Error(erreurs.join("\n"));
-  const { directory } = await collect(config, { sortie: options.sortie, outil: toolVersion(), declarations: preuves });
+  const { directory } = await collect(config, { sortie: options.sortie, outil: toolVersion(), declarations: preuves,
+    stepTimeoutMs: config.delais?.etape_ms, quietMs: config.delais?.calme_ms, capMs: config.delais?.plafond_ms });
   return { ...replay({ jeu: directory, sortie: options.sortie }), jeu: directory, tookPlace: tookPlace(readSet(directory).jeu) };
 }

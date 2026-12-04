@@ -66,6 +66,25 @@ describe("auditing the witness", { skip: SKIP_BROWSER, timeout: 300_000 }, () =>
     }
     assert.equal(replay({ jeu: result.jeu, sortie }).evaluation.id, result.evaluation.id);
   });
+  test("the three durations of a collection are read from delais", { timeout: 60_000 }, async (t) => {
+    // With the defaults (quiet 500 ms, cap 10 s, step 60 s) the late request would fall out of its step, and the test's time-out would end it.
+    const lines = t.mock.method(console, "error", () => {});
+    const { config, sortie } = project(witness.url);
+    writeFileSync(config, `import { defineAudit } from ${JSON.stringify(pathToFileURL(resolve("src/journey/config.ts")).href)};
+const url = ${JSON.stringify(witness.url)};
+export default defineAudit({ url, delais: { etape_ms: 500, calme_ms: 1500, plafond_ms: 2000 }, parcours: [{ id: "delais", critique: true, etapes: [
+  { id: "tardive", run: async (page) => { await page.goto(url); await page.evaluate(() => { setTimeout(() => void fetch("/static/app.css?tardive"), 700); }); } },
+  { id: "attente", run: async (page) => { await page.evaluate(() => { void fetch("/api/attente"); }); } },
+  { id: "bloquee", run: () => new Promise(() => {}) },
+] }] });
+`);
+    const result = await audit({ config, sortie });
+    const { jeu } = readSet(result.jeu);
+    const cold = (etape: string) => jeu.releves.find((r) => r.collecteur === "reseau" && r.coord.profil === "chromium-froid" && r.perimetre.niveau === "etape" && r.perimetre.etape === etape)!;
+    assert.deepEqual(["tardive", "attente", "bloquee"].map((etape) => [etape, cold(etape).statut, cold(etape).ignorees]), [["tardive", "ok", 0], ["attente", "ok", 1], ["bloquee", "echec", 0]]);
+    assert.ok(jeu.preuves.some((p) => p.coord.profil === "chromium-froid" && p.perimetre.niveau === "ressource" && p.perimetre.etape === "tardive" && p.charge.type_ressource === "Fetch"));
+    assert.ok(lines.mock.calls.some((call) => /^step delais\/bloquee \(chromium-froid, iteration 1\) failed: timed out$/.test(String(call.arguments[0]))));
+  });
   test("the command prints the criteria and the set", async () => {
     const { config, sortie } = project(witness.url);
     const lines: string[] = [];
