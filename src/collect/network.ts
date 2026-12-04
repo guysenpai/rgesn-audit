@@ -20,14 +20,14 @@ export function resourceTypes(type: EvidenceType): readonly string[] {
 const RESOURCE_TYPES = resourceTypes(evidenceType("reseau.requete"));
 
 /** The part of a CDP Network.Response that the charge reads. */
-type Response = { status: number; headers: Record<string, string>; mimeType: string; protocol?: string; fromDiskCache?: boolean; encodedDataLength: number };
+type CdpResponse = { status: number; headers: Record<string, string>; mimeType: string; protocol?: string; fromDiskCache?: boolean; encodedDataLength: number };
 
 /** One hop of a request of the open step, as its events arrive. */
 type Hop = {
   methode: string; url: string; type_ressource: string;
   // Every responseReceivedExtraInfo status of its requestId, in arrival order (a redirect's hops share the id), and the index of its own.
   statuses: number[]; statusIndex: number;
-  response?: Response; servedFromCache: boolean; decoded: number; received: number; // received: dataReceived.encodedDataLength, summed
+  response?: CdpResponse; servedFromCache: boolean; decoded: number; received: number; // received: dataReceived.encodedDataLength, summed
   end?: "finished" | "failed"; transferred: number;
   redirect?: RawRequest; // a hop that ended in a redirect, whose charge comes from the redirect response
 };
@@ -39,9 +39,9 @@ const encodingOf = (headers: Record<string, string>) => {
   return encoding === undefined || encoding.trim() === "" ? null : encoding.toLowerCase();
 };
 // The response says 200 for a revalidation on a new page; the extra info has the 304 (fact 3).
-const statusOf = (hop: Hop, response: Response) => hop.statuses[hop.statusIndex] ?? response.status;
+const statusOf = (hop: Hop, response: CdpResponse) => hop.statuses[hop.statusIndex] ?? response.status;
 
-function charge(hop: Hop, response: Response, statut: number, origine: string, transferred: number, decoded: number): RawRequest {
+function charge(hop: Hop, response: CdpResponse, statut: number, origine: string, transferred: number, decoded: number): RawRequest {
   return {
     methode: hop.methode, url: hop.url, type_ressource: hop.type_ressource, statut,
     protocole: response.protocol?.toLowerCase() ?? "inconnu",
@@ -52,7 +52,7 @@ function charge(hop: Hop, response: Response, statut: number, origine: string, t
 }
 
 /** The same rule for a redirect response and any other. */
-const origineOf = (statut: number, servedFromCache: boolean, response: Response) =>
+const origineOf = (statut: number, servedFromCache: boolean, response: CdpResponse) =>
   (statut === 304 ? "revalidation" : servedFromCache || response.fromDiskCache ? "cache" : "reseau");
 
 /**

@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { connect } from "node:tls";
 import { originOf } from "../checks/network.ts";
 import { asHost } from "../evidence/types.ts";
+import { timedOut, within } from "./within.ts";
 
 export type HostEvidence = { type: "hote.dns" | "hote.tls"; charge: Record<string, unknown> };
 export type Resolver = { resolve4(host: string): Promise<string[]>; resolve6(host: string): Promise<string[]>; cancel?(): void };
@@ -18,15 +19,6 @@ const unbracketed = (host: string) => host.replace(/^\[(.*)\]$/, "$1");
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // not localeCompare: the order must not depend on a locale
 
 type Origin = { hote: string; port: number };
-
-const timedOut = () => Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
-
-/** The result of `work`, or an ETIMEDOUT error once timeoutMs has passed. The timer is cleared whichever comes first; `work` itself is abandoned, not stopped. */
-export function within<T>(timeoutMs: number, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timedOut()), timeoutMs); });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
-}
 
 /** Every distinct host, and every distinct https origin, of the URLs, in order. Validates them all before anything is probed. */
 export function targetsOf(urls: readonly string[]): { hosts: string[]; origins: Origin[] } {

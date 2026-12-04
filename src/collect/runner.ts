@@ -8,10 +8,11 @@ import { openSet } from "../evidence/kernel.ts";
 import type { SetWriter } from "../evidence/kernel.ts";
 import { REFERENCE_PROFILE, WARM_PROFILE } from "../evidence/records.ts";
 import type { Plan, RawEvidence } from "../evidence/records.ts";
-import { EvidenceRefused, reseauRequete } from "../evidence/types.ts";
+import { EVIDENCE_TYPES, EvidenceRefused, reseauRequete } from "../evidence/types.ts";
 import type { AuditConfig, Journey, Step } from "../journey/config.ts";
-import { type HostEvidence, probeHosts, within } from "./hosts.ts";
+import { type HostEvidence, probeHosts } from "./hosts.ts";
 import { type NetworkRecorder, attachNetwork } from "./network.ts";
+import { within } from "./within.ts";
 
 export type CollectOptions = {
   sortie: string;                 // the .constat directory
@@ -23,7 +24,9 @@ export type CollectOptions = {
   now?: () => Date;               // default: the real clock; gives the context's debut, and the kernel its observe_le
 };
 
-const COLLECTORS = { declaration: 1, hote: 1, reseau: 1 };
+// Each collector at the version of its evidence types, as the kernel requires of the context; a collector of no type is none.
+const COLLECTORS: Record<string, number> = Object.fromEntries(Object.values(EVIDENCE_TYPES).map(({ collecteur, version }) => [collecteur, version]));
+const versionOf = (collecteur: "declaration" | "hote" | "reseau"): number => COLLECTORS[collecteur]!;
 const PROFILES: Plan["profils"] = [
   { nom: REFERENCE_PROFILE, navigateur: "chromium", session: "froide" },
   { nom: WARM_PROFILE, navigateur: "chromium", session: "chaude" },
@@ -68,7 +71,7 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
   const fail = (from: number, failed: Step, error: unknown, pass = "") => {
     console.error(`step ${journey.id}/${failed.id} (${profile.nom}, iteration ${iteration}${pass}) failed: ${firstLine(error)}`);
     journey.etapes.slice(from).forEach((step, rank) => writer.record({
-      collecteur: "reseau", version: COLLECTORS.reseau, coord, perimetre: scope(step), statut: rank === 0 ? "echec" : "ignore", preuves: 0, ignorees: 0,
+      collecteur: "reseau", version: versionOf("reseau"), coord, perimetre: scope(step), statut: rank === 0 ? "echec" : "ignore", preuves: 0, ignorees: 0,
     }));
   };
   const context = await browser.newContext();
@@ -124,7 +127,7 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
         preuves += 1;
         urls.push(String(charge.url));
       }
-      writer.record({ collecteur: "reseau", version: COLLECTORS.reseau, coord, perimetre: scope(step), statut: "ok", preuves, ignorees: ignorees + requetes.length - preuves });
+      writer.record({ collecteur: "reseau", version: versionOf("reseau"), coord, perimetre: scope(step), statut: "ok", preuves, ignorees: ignorees + requetes.length - preuves });
     }
     return urls;
   } finally {
@@ -136,7 +139,7 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
 async function probeProfile(writer: SetWriter, profil: string, urls: readonly string[], probe: NonNullable<CollectOptions["probe"]>) {
   const coord = { profil, passe: "mesure" as const, iteration: null };
   const record = (statut: "ok" | "echec", preuves: number) =>
-    writer.record({ collecteur: "hote", version: COLLECTORS.hote, coord, perimetre: { niveau: "service" }, statut, preuves, ignorees: 0 });
+    writer.record({ collecteur: "hote", version: versionOf("hote"), coord, perimetre: { niveau: "service" }, statut, preuves, ignorees: 0 });
   let evidence: HostEvidence[];
   try {
     evidence = await probe(urls);
@@ -199,7 +202,7 @@ async function collectInto(config: AuditConfig, options: CollectOptions, commit:
       }
       const declarations = options.declarations ?? [];
       for (const declaration of declarations) writer.emit(declaration);
-      writer.record({ collecteur: "declaration", version: COLLECTORS.declaration, coord: { profil: null, passe: null, iteration: null }, perimetre: { niveau: "service" },
+      writer.record({ collecteur: "declaration", version: versionOf("declaration"), coord: { profil: null, passe: null, iteration: null }, perimetre: { niveau: "service" },
         statut: "ok", preuves: declarations.length, ignorees: 0 });
     } finally {
       await browser.close(); // before close(): a canary leak ends the run with the browser already shut
