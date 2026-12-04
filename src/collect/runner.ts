@@ -75,17 +75,22 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
     let page: Page, recorder: NetworkRecorder;
     let played = journey.etapes[0]!; // the last step the warm-up pass played, which the console names if the pass fails
     try {
+      const network = { quietMs: settings.quietMs, capMs: settings.capMs };
       if (profile.session === "chaude") {
         // T16: a first visit fills the cache of the context, unrecorded; the visit that is recorded comes back on a new page.
+        // Each step waits for the network as a recorded one does, so what a page asks for after its step returned is cached too.
         const first = await context.newPage();
+        const warmUp = await attachNetwork(first, network);
         for (const step of journey.etapes) {
           played = step;
+          warmUp.startStep();
           await play(step, first);
+          await warmUp.stopStep(); // what it recorded is discarded
         }
         await first.close();
       }
       page = await context.newPage();
-      recorder = await attachNetwork(page, { quietMs: settings.quietMs, capMs: settings.capMs });
+      recorder = await attachNetwork(page, network);
     } catch (error) {
       // In the warm profile, what the steps of the first pass did can break what follows them (a step that closes its context, say).
       if (profile.session !== "chaude") throw error;

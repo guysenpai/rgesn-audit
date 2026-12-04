@@ -3,7 +3,9 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs, { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -18,7 +20,7 @@ import { CanaryLeak, openSet } from "../evidence/kernel.ts";
 import type { EvidenceSet, RawEvidence, Scope } from "../evidence/records.ts";
 import { readSet } from "../evidence/store.ts";
 import { EvidenceRefused } from "../evidence/types.ts";
-import type { AuditConfig } from "../journey/config.ts";
+import { type AuditConfig, defineAudit } from "../journey/config.ts";
 import { loadMapping, loadReferential } from "../referential/load.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
 import { type CollectOptions, assertBrowserInstalled, collect, commitOf, isRefusedRequest } from "./runner.ts";
@@ -290,6 +292,24 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual(releves(floating, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
     assert.ok(lines.length > 0 && lines.every((line) => /^unhandled promise rejection during the collection: locator\.waitFor: [^\n]+$/.test(line)), lines.join("\n"));
     assert.deepEqual(listeners, [0, 0]);
+  });
+  test("a resource a page asks for after its step returned is fetched by the warm-up pass too, so the warm pass reads it from the cache", async (t) => {
+    // The witness has no such page: this one loads a cacheable script from a timer, 300 ms after its load event.
+    const server = createServer((request, response) => {
+      if (request.url === "/tardif.js") return void response.writeHead(200, { "content-type": "text/javascript", "cache-control": "max-age=3600" }).end("window.tardif = true;");
+      response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end('<!doctype html><title>t</title><link rel="icon" href="data:,">'
+        + '<script>addEventListener("load", () => setTimeout(() => document.head.append(Object.assign(document.createElement("script"), { src: "/tardif.js" })), 300));</script>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const config = defineAudit({ url, parcours: [{ id: "tardif", critique: true, etapes: [{ id: "accueil", run: async (page) => { await page.goto(url); } }] }] });
+    const { jeu: late } = await run(config, { quietMs: 1000 }); // a quiet longer than the timer, so that the recorded passes see the script
+    const rows = (profil: string) => late.preuves.filter((p) => p.type === "reseau.requete" && p.coord.profil === profil)
+      .map((p) => `${p.charge.type_ressource} ${(p.charge.url as string).slice(url.length)} ${p.charge.origine}`).sort();
+    assert.deepEqual([rows("chromium-froid"), rows("chromium-chaud")], [["Document / reseau", "Script /tardif.js reseau"], ["Document / reseau", "Script /tardif.js cache"]]);
+    const cache = conclude(late).criteres.flatMap((c) => c.exigences).find((e) => e.exigence === "6.2/cache-navigateur")!;
+    assert.deepEqual([cache.etat, cache.verdict], ["evalue", "conforme"]);
   });
 });
 
