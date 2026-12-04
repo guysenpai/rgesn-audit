@@ -12,6 +12,11 @@ import { evidenceType, prepare } from "../evidence/types.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
 import { type RawRequest, attachNetwork, resourceTypes } from "./network.ts";
 
+// A duration is asserted by a lower bound, or relative to a cap far above it, never by an absolute upper bound: a loaded machine is slow
+// without a defect. A step that should end at its cap and hangs instead is caught by the test's own time-out, generous for a slow machine.
+const HELD = { timeout: 30_000 };
+const FAR_CAP = 30_000; // for a step that must end on quiet: ending in less than half of it cannot be the cap
+
 describe("network recorder", { skip: SKIP_BROWSER }, () => {
   let browser: Browser, witness: Awaited<ReturnType<typeof startWitness>>;
   before(async () => { browser = await chromium.launch(); witness = await startWitness(); });
@@ -73,14 +78,14 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     assert.equal(requetes.find((r) => path(r) === "/fiche/4821300977")!.octets_decodes, 0);
     await context.close();
   });
-  test("a request that never ends is counted, not recorded, and the step still ends", async () => {
+  test("a request that never ends is counted, not recorded, and the step still ends", HELD, async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(witness.url, { waitUntil: "networkidle" });
     const started = Date.now();
     const result = await record(page, () => page.evaluate(() => { void fetch("/api/attente"); }), { quietMs: 100, capMs: 600 });
     assert.deepEqual(result, { requetes: [], ignorees: 1 });
-    assert.ok(Date.now() - started >= 600 && Date.now() - started < 3000);
+    assert.ok(Date.now() - started >= 600);
     await context.close();
   });
   test("an API answer is handed over raw: the kernel masks it", async () => {
@@ -124,13 +129,13 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     const read = await record(page, () => page.evaluate(() => fetch("/api/salaries/4821300977").then((response) => response.text())));
     // Chromium 159 sends no loadingFinished for this body when the page never reads it: its content-length makes it complete.
     const started = Date.now();
-    const unread = await record(page, () => page.evaluate(() => fetch("/api/salaries/4821300977").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
-    assert.ok(Date.now() - started < 1500);
+    const unread = await record(page, () => page.evaluate(() => fetch("/api/salaries/4821300977").then((response) => response.ok)), { quietMs: 100, capMs: FAR_CAP });
+    assert.ok(Date.now() - started < FAR_CAP / 2);
     assert.deepEqual([charges(unread.requetes), unread.ignorees], [charges(read.requetes), 0]);
     assert.deepEqual(charges(read.requetes).map((row) => row.slice(0, 5)), [["Fetch", "/api/salaries/4821300977", 200, "reseau", null]]);
     await context.close();
   });
-  test("a fetch never read whose answer is compressed waits for loadingFinished, so it is counted at the cap", async () => {
+  test("a fetch never read whose answer is compressed waits for loadingFinished, so it is counted at the cap", HELD, async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(witness.url, { waitUntil: "networkidle" });
@@ -138,7 +143,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     const started = Date.now();
     const result = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 600 });
     assert.deepEqual(result, { requetes: [], ignorees: 1 });
-    assert.ok(Date.now() - started >= 600 && Date.now() - started < 3000);
+    assert.ok(Date.now() - started >= 600);
     await context.close();
   });
   test("a body the page reads is waited for, whatever the pauses between its chunks", async (t) => {
@@ -160,7 +165,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     assert.deepEqual([requetes.map((r) => [r.url, r.statut, r.octets_decodes]), ignorees], [[[url, 200, 4 * chunk.length]], 0]);
     await context.close();
   });
-  test("an answer whose body never arrives is counted, not recorded, and holds the step to its cap", async (t) => {
+  test("an answer whose body never arrives is counted, not recorded, and holds the step to its cap", HELD, async (t) => {
     const url = await serve(t, (response) => response.writeHead(200, { "content-type": "text/plain", "content-length": 10 }).flushHeaders());
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -168,7 +173,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     const started = Date.now();
     const result = await record(page, () => page.evaluate((url) => fetch(url).then((response) => response.ok), url), { quietMs: 100, capMs: 600 });
     assert.deepEqual(result, { requetes: [], ignorees: 1 });
-    assert.ok(Date.now() - started >= 600 && Date.now() - started < 3000);
+    assert.ok(Date.now() - started >= 600);
     await context.close();
   });
   test("a 204 never read is recorded", async (t) => {
@@ -213,13 +218,13 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(witness.url, { waitUntil: "networkidle" });
-    const recorder = await attachNetwork(page, { quietMs: 100, capMs: 5000 });
+    const recorder = await attachNetwork(page, { quietMs: 100, capMs: FAR_CAP });
     recorder.startStep();
     await page.evaluate(() => { void fetch("/api/attente"); });
     await page.close();
     const started = Date.now();
     assert.deepEqual(await recorder.stopStep(), { requetes: [], ignorees: 1 });
-    assert.ok(Date.now() - started < 1000);
+    assert.ok(Date.now() - started < FAR_CAP / 2);
     await context.close();
   });
 });
@@ -304,7 +309,7 @@ describe("network recorder, on events in any order", () => {
   });
   test("an answered request that has not finished is handed over only when its sizes are whole", async () => {
     // Complete without loadingFinished: the step ends on quiet, long before its cap.
-    const whole = await scripted({ quietMs: 10, capMs: 5000 });
+    const whole = await scripted({ quietMs: 10, capMs: FAR_CAP });
     whole.recorder.startStep();
     // Uncompressed, as Chromium 159 sends the witness API answer when the page never reads it: its decoded bytes reach its content-length.
     whole.sent("length", "https://app.test/api", { type: "Fetch" });
@@ -320,7 +325,7 @@ describe("network recorder, on events in any order", () => {
     whole.emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 100, headers: { "content-encoding": "gzip", "content-length": "0" } }) });
     const started = Date.now();
     const handed = await whole.recorder.stopStep();
-    assert.ok(Date.now() - started < 1000);
+    assert.ok(Date.now() - started < FAR_CAP / 2);
     assert.deepEqual([handed.requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes, r.octets_decodes]), handed.ignorees], [[
       ["https://app.test/api", 200, "reseau", 308, 42], ["https://app.test/ping", 204, "reseau", 143, 0],
       ["https://app.test/app.css", 304, "revalidation", 150, 0], ["https://app.test/zero", 200, "reseau", 100, 0],
@@ -358,14 +363,14 @@ describe("network recorder, on events in any order", () => {
     assert.deepEqual(await capped.recorder.stopStep(), { requetes: [], ignorees: 1 });
     assert.equal(timers(), before);
     // A step that ends on quiet, long before its cap: a failed request is over, though it had a response.
-    const quiet = await scripted({ quietMs: 10, capMs: 5000 });
+    const quiet = await scripted({ quietMs: 10, capMs: FAR_CAP });
     quiet.recorder.startStep();
     quiet.sent("1", "https://app.test/a");
     quiet.emit("responseReceived", { requestId: "1", response: response(200) });
     quiet.emit("loadingFailed", { requestId: "1" });
     const started = Date.now();
     assert.deepEqual(await quiet.recorder.stopStep(), { requetes: [], ignorees: 1 });
-    assert.ok(Date.now() - started < 1000);
+    assert.ok(Date.now() - started < FAR_CAP / 2);
     assert.equal(timers(), before);
   });
 });

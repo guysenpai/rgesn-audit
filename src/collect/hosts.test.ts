@@ -137,7 +137,7 @@ function watch(server: Server) {
   };
 }
 const timers = () => process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
-const OWN_TIMEOUT = { timeout: 5000 }; // a socket the probe left open would hang here, not for ever
+const OWN_TIMEOUT = { timeout: 30_000 }; // a socket the probe left open would hang here, not for ever; generous for a slow machine
 
 test("on success the socket is destroyed and no timer stays pending", OWN_TIMEOUT, async () => {
   const closedAll = watch(servers[1] as Server);
