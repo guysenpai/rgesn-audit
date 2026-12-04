@@ -179,7 +179,7 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
       "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
     assert.deepEqual(console_.mock.calls.map((call) => call.arguments), [
       ["step consulter-salaries/liste (chromium-froid, iteration 1) failed: sync-detail"], ["host probe (chromium-froid) failed: app.test: ESERVFAIL"],
-      ["step consulter-salaries/liste (chromium-chaud, iteration 1) failed: sync-detail"], ["host probe (chromium-chaud) failed: app.test: ESERVFAIL"]]);
+      ["step consulter-salaries/liste (chromium-chaud, iteration 1, warm-up pass) failed: sync-detail"], ["host probe (chromium-chaud) failed: app.test: ESERVFAIL"]]);
     const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     for (const file of files) assert.ok(!/sync-detail|ESERVFAIL/.test(readFileSync(join(file.parentPath, file.name), "utf8")));
   });

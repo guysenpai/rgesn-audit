@@ -54,9 +54,9 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
   const coord = { profil: profile.nom, passe: "mesure" as const, iteration };
   const scope = (step: Step) => ({ niveau: "etape" as const, parcours: journey.id, etape: step.id });
   const play = (step: Step, page: Page) => within(stepTimeoutMs, step.run(page));
-  // The step at `from` failed and those after it are not played (T19).
-  const fail = (from: number, failed: Step, error: unknown) => {
-    console.error(`step ${journey.id}/${failed.id} (${profile.nom}, iteration ${iteration}) failed: ${firstLine(error)}`);
+  // The step at `from` failed and those after it are not played (T19). The console says which step failed, and in which pass.
+  const fail = (from: number, failed: Step, error: unknown, pass = "") => {
+    console.error(`step ${journey.id}/${failed.id} (${profile.nom}, iteration ${iteration}${pass}) failed: ${firstLine(error)}`);
     journey.etapes.slice(from).forEach((step, rank) => writer.record({
       collecteur: "reseau", version: COLLECTORS.reseau, coord, perimetre: scope(step), statut: rank === 0 ? "echec" : "ignore", preuves: 0, ignorees: 0,
     }));
@@ -70,7 +70,7 @@ async function playJourney(browser: Browser, journey: Journey, profile: Plan["pr
         try {
           await play(step, first);
         } catch (error) {
-          fail(0, step, error);
+          fail(0, step, error, ", warm-up pass");
           return [];
         }
       }
