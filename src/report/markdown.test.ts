@@ -93,12 +93,14 @@ function requirementSection(text: string, id: string): string {
   const next = text.slice(start + 1).search(/\n#{2,4} /);
   return next === -1 ? text.slice(start) : text.slice(start, start + 1 + next);
 }
-/** The block of code of a section, filled in the way a person would, prefixed as the file requires: what the reader of ecoconception.yaml sees. */
-function pastedErrors(section: string): string[] {
-  const entry = section.match(/```yaml\n([^]*?)\n```/)?.[1];
-  assert.ok(entry !== undefined, "no yaml block");
-  const filled = entry.replace('justification: ""', 'justification: "vérifié"').replace('par: ""', 'par: "équipe"');
-  return parseDeclarations(`version: 1\n${filled}\n`, mapping).erreurs;
+/** The blocks of code of the sections, filled in the way a person would and added under one confirmations: key: what the reader of ecoconception.yaml sees. */
+function pastedErrors(...sections: string[]): string[] {
+  const entries = sections.map((section) => {
+    const entry = section.match(/```yaml\n([^]*?)\n```/)?.[1];
+    assert.ok(entry !== undefined, "no yaml block");
+    return entry.replace('justification: ""', 'justification: "vérifié"').replace('par: ""', 'par: "équipe"');
+  });
+  return parseDeclarations(`version: 1\nconfirmations:\n${entries.join("\n")}\n`, mapping).erreurs;
 }
 /** What the host checks ask of every host a set calls: an AAAA record, and the protocol of its TLS handshake. */
 function hostsOf(s: Set, hosts: string[], protocole = "TLSv1.3"): void {
@@ -249,8 +251,7 @@ test("a proposed na has its remediation and its entry says na; the entries paste
   assert.ok(section.includes("    decision: na\n"));
   const fingerprint = evaluation.criteres.flatMap(({ exigences }) => exigences).find(({ exigence }) => exigence === "3.3/https")!.empreinte_proposition;
   assert.ok(section.includes(`    proposition: "${fingerprint}"\n`));
-  assert.deepEqual(pastedErrors(section), []);
-  assert.deepEqual(pastedErrors(requirementSection(render(ipv6Set()).text, "3.3/ipv6")), []);
+  assert.deepEqual(pastedErrors(section, requirementSection(render(ipv6Set()).text, "3.3/ipv6")), []); // two entries under one key
 });
 
 test("a proposed na has no finding behind it: its reason gets a bullet of its own, and a reason a finding already shows does not", () => {
@@ -262,10 +263,11 @@ test("a proposed na has no finding behind it: its reason gets a bullet of its ow
   assert.ok(!proposed.includes("- Service"));
 });
 
-test("the entry to paste is introduced by a line, after the remediation", () => {
+test("the entry to paste is introduced by a line that says where it goes and what to fill in, after the remediation; it holds the list item only", () => {
   const section = requirementSection(render(ipv6Set()).text, "3.3/ipv6");
-  assert.ok(section.includes("puis confirmer.\n\nEntrée à coller dans `ecoconception.yaml` :\n\n```yaml\nconfirmations:\n"), section);
-  assert.equal(section.split("Entrée à coller").length, 2);
+  assert.ok(section.includes("puis confirmer.\n\nEntrée à ajouter sous `confirmations:` dans `ecoconception.yaml`, après avoir renseigné `justification` et `par` :\n\n```yaml\n  - exigence: \"3.3/ipv6\"\n"), section);
+  assert.equal(section.split("Entrée à ajouter").length, 2);
+  assert.ok(!section.includes("confirmations:\n"));
 });
 
 test("the entry to paste expires a year after the evaluation, and the 29th of February gives the 28th", () => {

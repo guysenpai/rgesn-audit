@@ -222,8 +222,9 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
     if (codes.length > 0) blocks.push(`**Remédiation.** ${codes.map((code) => motifText(code).remediation).join(" ")}`);
   }
   // The entry for ecoconception.yaml: the person fills in the justification and the name, and the file's reader refuses it until then.
+  // The list item only: two entries pasted under one confirmations: key are one list, where two keys would not parse.
   if (result.etat === "a_confirmer") {
-    blocks.push("Entrée à coller dans `ecoconception.yaml` :", ["```yaml", "confirmations:", `  - exigence: ${JSON.stringify(result.exigence)}`,
+    blocks.push("Entrée à ajouter sous `confirmations:` dans `ecoconception.yaml`, après avoir renseigné `justification` et `par` :", ["```yaml", `  - exigence: ${JSON.stringify(result.exigence)}`,
       `    decision: ${required(result.verdict_propose, `${result.exigence} has no verdict_propose`)}`,
       `    proposition: ${JSON.stringify(required(result.empreinte_proposition, `${result.exigence} has no empreinte_proposition`))}`,
       '    justification: ""', '    par: ""', `    le: ${context.date}`, `    expire_le: ${oneYearLater(context.date)}`, "```"].join("\n"));
