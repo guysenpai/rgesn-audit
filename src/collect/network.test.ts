@@ -116,19 +116,29 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   }
 
-  test("a fetch never read whose answer has a content-length is recorded as if read, and its step ends on quiet", async () => {
+  test("a fetch never read whose answer is uncompressed with a content-length is recorded as if read, and its step ends on quiet", async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(witness.url, { waitUntil: "networkidle" });
     const charges = (requests: RawRequest[]) => requests.map((r) => [r.type_ressource, path(r), r.statut, r.origine, r.encodage, r.octets_transferes, r.octets_decodes]);
-    const read = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.text())));
-    // Chromium 159 sends no loadingFinished for a body the page never reads, unless the cache reads it: suivi.js is not cacheable, and
-    // gzip makes its content-length (the bytes on the wire) differ from its decoded size.
+    const read = await record(page, () => page.evaluate(() => fetch("/api/salaries/4821300977").then((response) => response.text())));
+    // Chromium 159 sends no loadingFinished for this body when the page never reads it: its content-length makes it complete.
     const started = Date.now();
-    const unread = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
+    const unread = await record(page, () => page.evaluate(() => fetch("/api/salaries/4821300977").then((response) => response.ok)), { quietMs: 100, capMs: 3000 });
     assert.ok(Date.now() - started < 1500);
     assert.deepEqual([charges(unread.requetes), unread.ignorees], [charges(read.requetes), 0]);
-    assert.deepEqual(charges(read.requetes).map((row) => row.slice(0, 5)), [["Fetch", "/static/suivi.js", 200, "reseau", "gzip"]]);
+    assert.deepEqual(charges(read.requetes).map((row) => row.slice(0, 5)), [["Fetch", "/api/salaries/4821300977", 200, "reseau", null]]);
+    await context.close();
+  });
+  test("a fetch never read whose answer is compressed waits for loadingFinished, so it is counted at the cap", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(witness.url, { waitUntil: "networkidle" });
+    // suivi.js is gzip and not cacheable: on Chromium 159 its unread body gets no loadingFinished (none within 5 s, three tries of three).
+    const started = Date.now();
+    const result = await record(page, () => page.evaluate(() => fetch("/static/suivi.js").then((response) => response.ok)), { quietMs: 100, capMs: 600 });
+    assert.deepEqual(result, { requetes: [], ignorees: 1 });
+    assert.ok(Date.now() - started >= 600 && Date.now() - started < 3000);
     await context.close();
   });
   test("a body the page reads is waited for, whatever the pauses between its chunks", async (t) => {
@@ -296,23 +306,23 @@ describe("network recorder, on events in any order", () => {
     // Complete without loadingFinished: the step ends on quiet, long before its cap.
     const whole = await scripted({ quietMs: 10, capMs: 5000 });
     whole.recorder.startStep();
-    // As Chromium 159 sends them for a fetch whose body the page never reads: its content-length (the bytes on the wire) has arrived.
-    whole.sent("length", "https://app.test/suivi.js", { type: "Fetch" });
-    whole.emit("responseReceived", { requestId: "length", response: response(200, { encodedDataLength: 204, headers: { "Content-Length": "159" } }) });
-    whole.emit("dataReceived", { requestId: "length", dataLength: 777, encodedDataLength: 159 });
-    // Answers that cannot have a body: a 204, a 304 (its real status in the extra info, fact 3), a content-length of 0.
+    // Uncompressed, as Chromium 159 sends the witness API answer when the page never reads it: its decoded bytes reach its content-length.
+    whole.sent("length", "https://app.test/api", { type: "Fetch" });
+    whole.emit("responseReceived", { requestId: "length", response: response(200, { encodedDataLength: 266, headers: { "Content-Length": "42" } }) });
+    whole.emit("dataReceived", { requestId: "length", dataLength: 42, encodedDataLength: 42 });
+    // Answers that cannot have a body: a 204, a 304 (its real status in the extra info, fact 3), a content-length of 0, compressed or not.
     whole.sent("empty", "https://app.test/ping", { type: "Fetch" });
     whole.emit("responseReceived", { requestId: "empty", response: response(204, { mimeType: "", encodedDataLength: 143 }) });
     whole.emit("responseReceivedExtraInfo", { requestId: "revalidated", statusCode: 304 });
     whole.sent("revalidated", "https://app.test/app.css", { type: "Stylesheet" });
     whole.emit("responseReceived", { requestId: "revalidated", response: response(200, { encodedDataLength: 150 }) });
     whole.sent("zero", "https://app.test/zero", { type: "Fetch" });
-    whole.emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 100, headers: { "content-length": "0" } }) });
+    whole.emit("responseReceived", { requestId: "zero", response: response(200, { encodedDataLength: 100, headers: { "content-encoding": "gzip", "content-length": "0" } }) });
     const started = Date.now();
     const handed = await whole.recorder.stopStep();
     assert.ok(Date.now() - started < 1000);
     assert.deepEqual([handed.requetes.map((r) => [r.url, r.statut, r.origine, r.octets_transferes, r.octets_decodes]), handed.ignorees], [[
-      ["https://app.test/suivi.js", 200, "reseau", 363, 777], ["https://app.test/ping", 204, "reseau", 143, 0],
+      ["https://app.test/api", 200, "reseau", 308, 42], ["https://app.test/ping", 204, "reseau", 143, 0],
       ["https://app.test/app.css", 304, "revalidation", 150, 0], ["https://app.test/zero", 200, "reseau", 100, 0],
     ], 0]);
 
@@ -321,17 +331,22 @@ describe("network recorder, on events in any order", () => {
     partial.recorder.startStep();
     partial.sent("short", "https://app.test/short", { type: "Fetch" }); // part of its content-length
     partial.emit("responseReceived", { requestId: "short", response: response(200, { encodedDataLength: 204, headers: { "content-length": "159" } }) });
-    partial.emit("dataReceived", { requestId: "short", dataLength: 300, encodedDataLength: 60 });
+    partial.emit("dataReceived", { requestId: "short", dataLength: 60, encodedDataLength: 60 });
+    // HTTP/2 or HTTP/3 framing counted in the encoded bytes: they reach the content-length before the body is whole.
+    partial.sent("framed", "https://app.test/framed", { type: "Fetch" });
+    partial.emit("responseReceived", { requestId: "framed", response: response(200, { protocol: "h2", encodedDataLength: 120, headers: { "content-length": "42" } }) });
+    partial.emit("dataReceived", { requestId: "framed", dataLength: 30, encodedDataLength: 45 });
+    // Compressed, as Chromium 159 sends suivi.js when the page never reads it: all its encoded bytes, and still no loadingFinished.
+    partial.sent("gzip", "https://app.test/suivi.js", { type: "Fetch" });
+    partial.emit("responseReceived", { requestId: "gzip", response: response(200, { encodedDataLength: 204, headers: { "content-encoding": "gzip", "content-length": "159" } }) });
+    partial.emit("dataReceived", { requestId: "gzip", dataLength: 777, encodedDataLength: 159 });
     partial.sent("chunked", "https://app.test/chunked", { type: "Fetch" }); // no content-length: only loadingFinished can end it
     partial.emit("responseReceived", { requestId: "chunked", response: response(200, { encodedDataLength: 204 }) });
-    partial.emit("dataReceived", { requestId: "chunked", dataLength: 777, encodedDataLength: 159 });
+    partial.emit("dataReceived", { requestId: "chunked", dataLength: 777, encodedDataLength: 777 });
     partial.sent("odd", "https://app.test/odd", { type: "Fetch" }); // a content-length that is not a plain integer
     partial.emit("responseReceived", { requestId: "odd", response: response(200, { encodedDataLength: 204, headers: { "content-length": "+159" } }) });
-    partial.emit("dataReceived", { requestId: "odd", dataLength: 777, encodedDataLength: 159 });
-    partial.sent("disk", "https://app.test/app.js", { type: "Fetch" }); // from the cache, nothing on the wire: only loadingFinished can end it
-    partial.emit("responseReceived", { requestId: "disk", response: response(200, { encodedDataLength: 0, fromDiskCache: true, headers: { "content-length": "162" } }) });
-    partial.emit("dataReceived", { requestId: "disk", dataLength: 685, encodedDataLength: 0 });
-    assert.deepEqual(await partial.recorder.stopStep(), { requetes: [], ignorees: 4 });
+    partial.emit("dataReceived", { requestId: "odd", dataLength: 159, encodedDataLength: 159 });
+    assert.deepEqual(await partial.recorder.stopStep(), { requetes: [], ignorees: 5 });
   });
   test("a failed or unfinished request is counted, and a step leaves no timer behind", async () => {
     const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;

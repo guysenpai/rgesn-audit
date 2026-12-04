@@ -52,15 +52,18 @@ const origineOf = (statut: number, servedFromCache: boolean, response: Response)
 
 /**
  * Evidence never carries partial sizes, and Chromium does not say when a page abandons a body. So a hop is complete when its loading
- * finished, or when it has its response and either cannot have a body (204, 304) or has received on the wire the bytes its
- * content-length announces (0 included). A hop that is neither complete nor failed holds its step open, up to the cap.
+ * finished, or when it has its response and either cannot have a body (204, 304, content-length 0) or has no content-encoding and has
+ * received, decoded, the bytes its content-length announces. Only an uncompressed body is its own decoded bytes on every protocol: the
+ * encoded counts may include HTTP/2 or HTTP/3 framing. A hop that is neither complete nor failed holds its step open, up to the cap.
  */
 function isComplete(hop: Hop): boolean {
   if (hop.end !== undefined) return hop.end === "finished";
   if (!hop.response) return false;
   const statut = statusOf(hop, hop.response);
   const length = headerOf(hop.response.headers, "content-length");
-  return statut === 204 || statut === 304 || (length !== undefined && /^\d+$/.test(length) && hop.received >= Number(length));
+  const declared = length !== undefined && /^\d+$/.test(length) ? Number(length) : undefined;
+  if (statut === 204 || statut === 304 || declared === 0) return true;
+  return declared !== undefined && headerOf(hop.response.headers, "content-encoding") === undefined && hop.decoded >= declared;
 }
 
 /** The charge of a complete hop that got its response; undefined for any other, which the step counts in ignorees. */
