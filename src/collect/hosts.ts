@@ -7,7 +7,7 @@ import { originOf } from "../checks/network.ts";
 import { asHost } from "../evidence/types.ts";
 
 export type HostEvidence = { type: "hote.dns" | "hote.tls"; charge: Record<string, unknown> };
-export type Resolver = { resolve4(host: string): Promise<string[]>; resolve6(host: string): Promise<string[]> };
+export type Resolver = { resolve4(host: string): Promise<string[]>; resolve6(host: string): Promise<string[]>; cancel?(): void };
 
 /** The code of an error, which is all an error message here says about it: an error text may quote a host, an address or a URL. */
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "unknown");
@@ -21,8 +21,7 @@ type Origin = { hote: string; port: number };
 
 const timedOut = () => Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
 
-/** The result of `work`, or an ETIMEDOUT error once timeoutMs has passed. The timer is cleared whichever comes first. */
-// shortcut: a lookup that times out is abandoned, not cancelled (an injected resolver has no way to cancel); upgrade to a dns.Resolver and its cancel() if abandoned lookups ever pile up.
+/** The result of `work`, or an ETIMEDOUT error once timeoutMs has passed. The timer is cleared whichever comes first; `work` itself is abandoned, not stopped. */
 function within<T>(timeoutMs: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timedOut()), timeoutMs); });
@@ -84,7 +83,7 @@ function tlsEvidence({ hote, port }: Origin, timeoutMs: number): Promise<HostEvi
 
 /**
  * Every task has settled, by its own end or by its time-out, when the first failure in order is thrown: none is awaited for ever or left
- * running behind a failure (but for a lookup abandoned at its time-out, see within), and which error is thrown is not a race.
+ * running behind a failure (a lookup abandoned at its time-out runs until the probe cancels its resolver), and which error is thrown is not a race.
  */
 async function allOrFirstFailure<T>(tasks: Promise<T>[]): Promise<T[]> {
   return (await Promise.allSettled(tasks)).map((outcome) => {
@@ -95,9 +94,14 @@ async function allOrFirstFailure<T>(tasks: Promise<T>[]): Promise<T[]> {
 
 /** Rejects when one host cannot be probed: half a picture would pass for a full one. */
 export async function probeHosts(urls: readonly string[], options: { resolver?: Resolver; timeoutMs?: number } = {}): Promise<HostEvidence[]> {
-  const { resolver = dnsPromises, timeoutMs = 10_000 } = options;
-  const { hosts, origins } = targetsOf(urls);
-  const dns = await allOrFirstFailure(hosts.map((host) => dnsEvidence(host, resolver, timeoutMs)));
-  const tls = await allOrFirstFailure(origins.map((origin) => tlsEvidence(origin, timeoutMs)));
-  return [...dns, ...tls];
+  const { resolver = new dnsPromises.Resolver(), timeoutMs = 10_000 } = options;
+  try {
+    const { hosts, origins } = targetsOf(urls);
+    const dns = await allOrFirstFailure(hosts.map((host) => dnsEvidence(host, resolver, timeoutMs)));
+    const tls = await allOrFirstFailure(origins.map((origin) => tlsEvidence(origin, timeoutMs)));
+    return [...dns, ...tls];
+  } finally {
+    // A lookup abandoned at its time-out would keep the process alive until the resolver library gives up (12 to 22 s measured).
+    resolver.cancel?.();
+  }
 }

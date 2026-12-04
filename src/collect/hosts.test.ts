@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { promises as dnsPromises } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -250,6 +251,24 @@ test("a DNS lookup is bounded by timeoutMs, and its timer is cleared whatever th
   assert.ok(timers() <= timersBefore, "a timer is pending after an answer");
   await assert.rejects(probeHosts(["http://a.test/"], { resolver: resolver({ "a.test": ["ESERVFAIL", "ENODATA"] }), timeoutMs: 600_000 }), /^Error: a\.test: ESERVFAIL$/);
   assert.ok(timers() <= timersBefore, "a timer is pending after an error");
+});
+
+// Carried from the review of Task 4: a lookup abandoned at its time-out kept the process alive until the resolver library gave up.
+
+test("the probe's own resolver is cancelled when the probe ends, on success and on failure", async (t) => {
+  const cancel = t.mock.method(dnsPromises.Resolver.prototype, "cancel");
+  await probeHosts(["http://127.0.0.1/"]);
+  assert.equal(cancel.mock.callCount(), 1);
+  await assert.rejects(probeHosts(["ftp://127.0.0.1/"]), /^Error: urls\[0\]: not an http\(s\) URL$/);
+  assert.equal(cancel.mock.callCount(), 2);
+});
+test("an injected resolver that can be cancelled is cancelled once its lookups have settled, whatever the way out", OWN_TIMEOUT, async () => {
+  const events: string[] = [];
+  const cancellable = (resolve4: Resolver["resolve4"]): Resolver => ({ resolve4, resolve6: async () => [], cancel: () => events.push("cancel") });
+  await probeHosts(["http://a.test/"], { resolver: cancellable(async () => { events.push("answer"); return ["192.0.2.1"]; }) });
+  await assert.rejects(probeHosts(["http://a.test/"], { resolver: cancellable(async () => { events.push("error"); throw dnsError("ESERVFAIL"); }) }), /ESERVFAIL/);
+  await assert.rejects(probeHosts(["http://a.test/"], { resolver: cancellable(() => { events.push("never"); return new Promise(() => {}); }), timeoutMs: 100 }), /ETIMEDOUT/);
+  assert.deepEqual(events, ["answer", "cancel", "error", "cancel", "never", "cancel"]);
 });
 
 test("the server name has no trailing dot, and the host of the evidence keeps it", OWN_TIMEOUT, async (t) => {
