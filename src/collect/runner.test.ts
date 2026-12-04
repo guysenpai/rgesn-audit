@@ -1,0 +1,227 @@
+import { after, before, describe, test } from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, type LaunchOptions, chromium } from "playwright";
+import { witnessAudit } from "../../witness/audit.ts";
+import { startWitness } from "../../witness/server.ts";
+import { CHECKS } from "../checks/registry.ts";
+import { parseDeclarations } from "../declaration/yaml.ts";
+import { evaluate } from "../engine/evaluate.ts";
+import { hashOf } from "../evidence/canonical.ts";
+import { CanaryLeak } from "../evidence/kernel.ts";
+import type { EvidenceSet, Scope } from "../evidence/records.ts";
+import { readSet } from "../evidence/store.ts";
+import { EvidenceRefused } from "../evidence/types.ts";
+import type { AuditConfig } from "../journey/config.ts";
+import { loadMapping, loadReferential } from "../referential/load.ts";
+import { SKIP_BROWSER } from "../testing/browser.ts";
+import { type CollectOptions, assertBrowserInstalled, collect, commitOf } from "./runner.ts";
+
+test("a missing browser is said in one line, with the command", () => {
+  assert.throws(() => assertBrowserInstalled("/nowhere/chrome"), { message: 'Chromium is not installed: run "npx playwright install chromium"' });
+});
+
+describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
+  const referentiel = loadReferential(), mapping = loadMapping();
+  let witness: Awaited<ReturnType<typeof startWitness>>, jeu: EvidenceSet;
+  // The verdicts on the witness rest on declared answers that expire: a fixed clock keeps them from changing with the calendar.
+  const now = () => new Date("2026-12-02T10:00:00.000Z");
+  const directories: string[] = [];
+  const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "constat-")); directories.push(directory); return directory; };
+  const run = async (config: AuditConfig, options: Partial<CollectOptions> = {}) => {
+    const sortie = temporary();
+    const declarations = parseDeclarations(readFileSync("witness/ecoconception.yaml", "utf8"), mapping).preuves;
+    const { directory } = await collect(config, { sortie, outil: "0.1.0", declarations, quietMs: 200, now, ...options });
+    return { sortie, jeu: readSet(directory).jeu };
+  };
+  const conclude = (set: EvidenceSet) => evaluate({ jeu: set, referentiel, mapping, checks: CHECKS, outil: "0.1.0" });
+  const withStep = (id: string, step: () => Promise<void>): AuditConfig => {
+    const config = witnessAudit(witness.url);
+    config.parcours[0]!.etapes.find((etape) => etape.id === id)!.run = step;
+    return config;
+  };
+  // readSet gives the records sorted by id, an order that means nothing: the lists here follow the plan (profile, iteration, step, seq).
+  const inPlanOrder = <T extends { coord: { profil: string | null; iteration: number | null; seq?: number }; perimetre: Scope }>(set: EvidenceSet, records: T[]) => {
+    const profiles = set.plan.profils.map((p) => p.nom), steps = set.plan.parcours.flatMap((p) => p.etapes.map((e) => `${p.id}/${e.id}`));
+    const key = (r: T) => [profiles.indexOf(r.coord.profil ?? ""), r.coord.iteration ?? 0, "etape" in r.perimetre ? steps.indexOf(`${r.perimetre.parcours}/${r.perimetre.etape}`) : -1, r.coord.seq ?? 0];
+    return records.toSorted((a, b) => { const [x, y] = [key(a), key(b)]; return x.map((value, index) => value - y[index]!).find((d) => d !== 0) ?? 0; });
+  };
+  const releves = (set: EvidenceSet, collecteur: string) => inPlanOrder(set, set.releves.filter((r) => r.collecteur === collecteur))
+    .map((r) => [r.coord.profil, r.perimetre.niveau === "etape" ? r.perimetre.etape : "service", r.statut].join(" "));
+  before(async () => { witness = await startWitness(); ({ jeu } = await run(witnessAudit(witness.url))); });
+  after(async () => {
+    await witness.close();
+    for (const directory of directories) rmSync(directory, { recursive: true, force: true });
+  });
+
+  test("plan, context and one relevé per step, profile and collector", () => {
+    assert.deepEqual(jeu.plan.profils.map((p) => [p.nom, p.session]), [["chromium-froid", "froide"], ["chromium-chaud", "chaude"]]);
+    assert.deepEqual(jeu.plan.parcours.map((p) => [p.id, p.critique, p.etapes.map((e) => e.id)]), [["consulter-salaries", true, ["accueil", "liste", "fiche"]]]);
+    const context = jeu.contextes[0]!;
+    assert.deepEqual([context.navigateur!.nom, context.configuration, context.collecteurs], ["chromium", { hotes_controles: ["127.0.0.1"], canaris: 3 }, { declaration: 1, hote: 1, reseau: 1 }]);
+    assert.deepEqual(releves(jeu, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
+    assert.deepEqual(releves(jeu, "hote"), ["chromium-froid service ok", "chromium-chaud service ok"]);
+    assert.deepEqual(releves(jeu, "declaration"), [" service ok"]);
+  });
+  test("the requests of each step, cold then warm", () => {
+    // A revalidated resource counts as read from the cache here; the network recorder tests tell them apart.
+    const rows = (profil: string, etape: string) => jeu.preuves
+      .filter((p) => p.type === "reseau.requete" && p.coord.profil === profil && p.perimetre.niveau === "ressource" && p.perimetre.etape === etape)
+      .map((p) => `${p.charge.type_ressource} ${(p.charge.url as string).slice(witness.url.length)} ${p.charge.origine === "reseau" ? "reseau" : "cache"}`).sort();
+    const shared = ["Script /static/app.js cache", "Stylesheet /static/app.css cache"];
+    const record = ["Document /fiche/{id} reseau", "Document /salaries/{id} reseau", ...shared];
+    assert.deepEqual(rows("chromium-froid", "accueil"), ["Document / reseau", "Script /static/app.js reseau", "Stylesheet /static/app.css reseau"]);
+    assert.deepEqual(rows("chromium-froid", "liste"), ["Document /liste reseau", "Fetch /api/salaries/{id}?email={v} reseau", "Script /static/app.js cache", "Script /static/liste.js reseau", "Script /static/suivi.js reseau", "Stylesheet /static/app.css cache"]);
+    assert.deepEqual(rows("chromium-froid", "fiche"), record);
+    assert.deepEqual(rows("chromium-chaud", "accueil"), ["Document / reseau", ...shared]);
+    assert.deepEqual(rows("chromium-chaud", "liste"), ["Document /liste reseau", "Fetch /api/salaries/{id}?email={v} reseau", "Script /static/app.js cache", "Script /static/liste.js cache", "Script /static/suivi.js reseau", "Stylesheet /static/app.css cache"]);
+    assert.deepEqual(rows("chromium-chaud", "fiche"), record);
+    assert.deepEqual(inPlanOrder(jeu, jeu.preuves.filter((p) => p.type === "hote.dns")).map((p) => [p.coord.profil, p.charge]),
+      ["chromium-froid", "chromium-chaud"].map((profil) => [profil, { hote: "127.0.0.1", litteral: true, adresses_ipv4: 1, adresses_ipv6: 0 }]));
+    assert.equal(jeu.preuves.filter((p) => p.type === "declaration.reponse").length, 6);
+  });
+  test("what the engine concludes on the witness", () => {
+    const evaluation = conclude(jeu);
+    const requirements = evaluation.criteres.flatMap((c) => c.exigences);
+    assert.deepEqual(requirements.map((e) => [e.exigence, e.etat, e.verdict ?? e.verdict_propose, e.provenance]), [
+      ["1.3/referent-identifie", "evalue", "conforme", "declaration"], ["1.3/contact-publie", "evalue", "conforme", "declaration"],
+      ["3.3/ipv6", "evalue", "non_conforme", "mesure"], ["3.3/https", "evalue", "non_conforme", "mesure"], ["3.3/tls-1-3", "evalue", "non_conforme", "mesure"],
+      ["3.3/adequation-protocoles", "a_confirmer", "conforme", null], ["3.3/protocoles-documentes", "evalue", "conforme", "declaration"],
+      ["6.2/cache-navigateur", "evalue", "non_conforme", "mesure"], ["6.2/strategie-cache-documentee", "evalue", "conforme", "declaration"],
+      ["6.3/compression-texte", "evalue", "non_conforme", "mesure"]]);
+    const faults = (exigence: string) => evaluation.constats.filter((c) => c.exigence === exigence && c.issue === "non_conforme" && c.provenance === "mesure")
+      .map((c) => [c.profil, c.perimetre.niveau === "etape" ? c.perimetre.etape : null, c.motifs.map((m) => `${m.code} ${m.sujet!.replace(witness.url, "")}`)]);
+    assert.deepEqual(faults("6.2/cache-navigateur"), [["chromium-chaud", "liste", ["ressource_retelechargee GET /static/suivi.js"]]]);
+    assert.deepEqual(faults("6.3/compression-texte"), [["chromium-froid", "liste", ["texte_non_compresse GET /api/salaries/{id}?email={v}", "texte_non_compresse GET /static/liste.js"]]]);
+    assert.deepEqual(faults("3.3/ipv6").map((fault) => fault[2]), [["hote_sans_ipv6 127.0.0.1"], ["hote_sans_ipv6 127.0.0.1"], ["hote_sans_ipv6 127.0.0.1"]]);
+    assert.deepEqual(faults("3.3/tls-1-3")[0]![2], ["origine_sans_tls "]); // the subject is the origin itself, removed by faults()
+    assert.deepEqual(requirements.find((e) => e.exigence === "6.3/compression-texte")!.contradictions.map((c) => [c.nature, c.cellule.etape]), [["inter_provenance", "liste"]]);
+    assert.deepEqual(evaluation.criteres.filter((c) => c.exigences.length > 0).map((c) => `${c.id} ${c.verdict}`), ["1.3 conforme", "3.3 non_conforme", "6.2 non_conforme", "6.3 non_conforme"]);
+    assert.deepEqual(evaluation.indicateurs, { couverture_evaluation: { numerateur: 4, denominateur: 78 },
+      couverture_automatique: { numerateur: 1, denominateur: 78 }, score: { numerateur: 5, denominateur: 401 } });
+  });
+  test("a step that throws: echec, then ignore, an error and never conforme", async () => {
+    const { sortie, jeu: failed } = await run(withStep("liste", async () => { throw new Error("secret-detail camille.martin@temoin.test"); }));
+    assert.deepEqual(releves(failed, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste echec", "chromium-froid fiche ignore",
+      "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
+    const states = Object.fromEntries(conclude(failed).criteres.flatMap((c) => c.exigences).map((e) => [e.exigence, e.etat]));
+    assert.deepEqual([states["6.3/compression-texte"], states["6.2/cache-navigateur"]], ["erreur", "erreur"]);
+    const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    for (const file of files) assert.ok(!readFileSync(join(file.parentPath, file.name), "utf8").includes("secret-detail"));
+  });
+  test("a step that never ends is cut", async () => {
+    const { jeu: stuck } = await run(withStep("fiche", () => new Promise(() => {})), { stepTimeoutMs: 1500 });
+    assert.deepEqual(releves(stuck, "reseau").filter((line) => line.startsWith("chromium-froid")), ["chromium-froid accueil ok", "chromium-froid liste ok", "chromium-froid fiche echec"]);
+  });
+  test("hosts that cannot be probed: IPv6 and TLS are in error, HTTPS is still judged", async () => {
+    const { jeu: blind } = await run(witnessAudit(witness.url), { probe: async () => { throw new Error("app.test: ESERVFAIL"); } });
+    assert.deepEqual(releves(blind, "hote"), ["chromium-froid service echec", "chromium-chaud service echec"]);
+    const states = Object.fromEntries(conclude(blind).criteres.flatMap((c) => c.exigences).map((e) => [e.exigence, e.etat]));
+    assert.deepEqual([states["3.3/ipv6"], states["3.3/tls-1-3"], states["3.3/https"]], ["erreur", "erreur", "evalue"]);
+  });
+  test("a canary that masking cannot hide fails the run and leaves no set", async () => {
+    const config = witnessAudit(witness.url);
+    config.canaris = ["equipe-camille"];
+    config.parcours[0]!.etapes.push({ id: "equipe", run: async (page) => { await page.goto(`${witness.url}/equipe-camille`); } });
+    const sortie = temporary();
+    await assert.rejects(collect(config, { sortie, outil: "0.1.0", quietMs: 200 }), (error: unknown) => error instanceof CanaryLeak && error.canari === 0);
+    assert.deepEqual(readdirSync(join(sortie, "jeux")), []);
+  });
+
+  // What the brief states without testing it, and the decisions that complete it.
+
+  /** Every browser the runner launches, to see whether it was closed. */
+  function launched(t: TestContext): Browser[] {
+    const browsers: Browser[] = [];
+    const launch = chromium.launch.bind(chromium);
+    t.mock.method(chromium, "launch", async (options?: LaunchOptions) => { const browser = await launch(options); browsers.push(browser); return browser; });
+    return browsers;
+  }
+
+  test("the context says when, with which tool, browser and machine, and the plan names each step by its code", () => {
+    const context = jeu.contextes[0]!;
+    assert.deepEqual([context.debut, context.ancrage, context.outil, context.environnement], ["2026-12-02T10:00:00.000Z", { commit: commitOf(process.env) }, "0.1.0",
+      { plateforme: process.platform, arch: process.arch, node: process.versions.node }]);
+    assert.match(context.navigateur!.version, /^\d+(\.\d+)+$/);
+    assert.ok(jeu.preuves.every((p) => p.observe_le === "2026-12-02T10:00:00.000Z"), "the kernel is given the same clock");
+    assert.equal(jeu.plan.iterations, 1);
+    assert.deepEqual(jeu.plan.parcours[0]!.etapes.map((e) => e.definition), witnessAudit(witness.url).parcours[0]!.etapes.map((e) => hashOf(e.run.toString())));
+  });
+  test("a step numbers its requests from 1, a profile its hosts, outside the iterations", () => {
+    const steps = Map.groupBy(inPlanOrder(jeu, jeu.preuves.filter((p) => p.type === "reseau.requete")), (p) => `${p.coord.profil} ${p.perimetre.niveau === "ressource" ? p.perimetre.etape : ""}`);
+    assert.equal(steps.size, 6);
+    for (const [cell, evidence] of steps) assert.deepEqual(evidence.map((p) => [p.coord.passe, p.coord.iteration, p.coord.seq]), evidence.map((_, index) => ["mesure", 1, index + 1]), cell);
+    assert.deepEqual(inPlanOrder(jeu, jeu.preuves.filter((p) => p.type === "hote.dns")).map((p) => p.coord),
+      ["chromium-froid", "chromium-chaud"].map((profil) => ({ profil, passe: "mesure", iteration: null, seq: 1 })));
+  });
+  test("each iteration plays each journey in a new context, and controlled hosts that are given are written as given", async () => {
+    const config = witnessAudit(witness.url);
+    config.iterations = 2;
+    config.hotes_controles = ["127.0.0.1", "cdn.example.test"];
+    const { jeu: twice } = await run(config);
+    assert.deepEqual([twice.plan.iterations, twice.contextes[0]!.configuration.hotes_controles], [2, ["127.0.0.1", "cdn.example.test"]]);
+    assert.deepEqual(inPlanOrder(twice, twice.releves.filter((r) => r.collecteur === "reseau")).map((r) => `${r.coord.profil} ${r.coord.iteration} ${r.perimetre.niveau === "etape" ? r.perimetre.etape : ""} ${r.statut}`),
+      ["chromium-froid", "chromium-chaud"].flatMap((profil) => [1, 2].flatMap((iteration) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${iteration} ${etape} ok`))));
+    assert.deepEqual(releves(twice, "hote"), ["chromium-froid service ok", "chromium-chaud service ok"]);
+    const secondColdVisit = twice.preuves.filter((p) => p.coord.profil === "chromium-froid" && p.coord.iteration === 2 && p.perimetre.niveau === "ressource" && p.perimetre.etape === "accueil");
+    assert.deepEqual(secondColdVisit.map((p) => p.charge.origine), ["reseau", "reseau", "reseau"]);
+  });
+  test("a step that throws without being async fails like any other, and each failure is one line on the console", async (t) => {
+    const console_ = t.mock.method(console, "error", () => {});
+    const { sortie, jeu: failed } = await run(withStep("liste", () => { throw new Error("sync-detail\nsecond line"); }),
+      { probe: async () => { throw new Error("app.test: ESERVFAIL\nsecond line"); } });
+    assert.deepEqual(releves(failed, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste echec", "chromium-froid fiche ignore",
+      "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
+    assert.deepEqual(console_.mock.calls.map((call) => call.arguments), [
+      ["step consulter-salaries/liste (chromium-froid, iteration 1) failed: sync-detail"], ["host probe (chromium-froid) failed: app.test: ESERVFAIL"],
+      ["step consulter-salaries/liste (chromium-chaud, iteration 1) failed: sync-detail"], ["host probe (chromium-chaud) failed: app.test: ESERVFAIL"]]);
+    const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    for (const file of files) assert.ok(!/sync-detail|ESERVFAIL/.test(readFileSync(join(file.parentPath, file.name), "utf8")));
+  });
+  test("a request the kernel refuses is counted in ignorees, and the collection goes on", async () => {
+    const config = witnessAudit(witness.url);
+    // A browser sends any method a page asks for; the type lists only the usual ones.
+    config.parcours[0]!.etapes[0]!.run = async (page) => {
+      await page.goto(witness.url);
+      await page.evaluate(() => fetch("/", { method: "PROPFIND" }).then((response) => response.text()));
+    };
+    const { jeu: odd } = await run(config);
+    assert.deepEqual(inPlanOrder(odd, odd.releves.filter((r) => r.collecteur === "reseau" && r.perimetre.niveau === "etape" && r.perimetre.etape === "accueil"))
+      .map((r) => [r.coord.profil, r.statut, r.preuves, r.ignorees]), [["chromium-froid", "ok", 3, 1], ["chromium-chaud", "ok", 3, 1]]);
+    assert.deepEqual(releves(odd, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
+    assert.ok(!odd.preuves.some((p) => p.charge.methode === "PROPFIND"));
+  });
+  test("any other failure once the set is open removes it and closes the browser", async (t) => {
+    const browsers = launched(t);
+    const sortie = temporary();
+    const probe = async () => [{ type: "hote.dns" as const, charge: { hote: "127.0.0.1", litteral: true } }]; // its counts are missing
+    await assert.rejects(collect(witnessAudit(witness.url), { sortie, outil: "0.1.0", quietMs: 200, probe }),
+      (error: unknown) => error instanceof EvidenceRefused && error.field === "adresses_ipv4");
+    assert.deepEqual(readdirSync(join(sortie, "jeux")), []);
+    assert.deepEqual(browsers.map((browser) => browser.isConnected()), [false]);
+  });
+  test("a GITHUB_SHA that is not a commit fails the run before the set is opened or the browser started", async (t) => {
+    const browsers = launched(t);
+    const sortie = temporary();
+    const saved = process.env.GITHUB_SHA;
+    process.env.GITHUB_SHA = "main";
+    try {
+      await assert.rejects(collect(witnessAudit(witness.url), { sortie, outil: "0.1.0" }), { message: "GITHUB_SHA: expected 40 or 64 lowercase hexadecimal characters" });
+    } finally {
+      if (saved === undefined) delete process.env.GITHUB_SHA;
+      else process.env.GITHUB_SHA = saved;
+    }
+    assert.deepEqual([readdirSync(sortie), browsers], [[], []]);
+  });
+});
+
+test("the commit is GITHUB_SHA when it is a full hash, null when it is absent or empty, and refused otherwise without being quoted", () => {
+  const sha1 = "0123456789abcdef0123456789abcdef01234567", sha256 = "0123456789abcdef".repeat(4);
+  assert.deepEqual([commitOf({}), commitOf({ GITHUB_SHA: "" }), commitOf({ GITHUB_SHA: sha1 }), commitOf({ GITHUB_SHA: sha256 })], [null, null, sha1, sha256]);
+  for (const value of [sha1.toUpperCase(), sha1.slice(1), `${sha1}0`, `${sha1}\n`, ` ${sha1}`, sha1.replace("0", "g"), "secret-branch-name"]) {
+    assert.throws(() => commitOf({ GITHUB_SHA: value }), { message: "GITHUB_SHA: expected 40 or 64 lowercase hexadecimal characters" }, JSON.stringify(value));
+  }
+});
