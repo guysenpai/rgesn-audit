@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createSecureContext, createServer as createTlsServer } from "node:tls";
 import { prepare } from "../evidence/types.ts";
-import { type HostEvidence, type Resolver, probeHosts } from "./hosts.ts";
+import { type HostEvidence, type Resolver, probeHosts, targetsOf } from "./hosts.ts";
 
 const dnsError = (code: string) => Object.assign(new Error(code), { code });
 /** A resolver over a table: an array is the answer, a string is the error code. */
@@ -211,4 +211,17 @@ test("both lookups of a host settle before its result is decided, and the A fail
     await assert.rejects(probeHosts(["http://a.test/"], { resolver: both }), /^Error: a\.test: ESERVFAIL$/, `${slow} slow`);
     assert.equal(slowEnded, true, `${slow} is slow: a lookup is still running behind the failure`);
   }
+});
+
+test("what is probed: hosts by code unit, origins by host then by port as a number, http origins not at all", () => {
+  const urls = ["https://b.test:443/", "https://a.test:10/", "https://b.test:9/", "http://c.test:1/", "https://a.test:9/", "https://a.test/x", "https://b.test:10/", "https://a.test:443/y"];
+  assert.deepEqual(targetsOf(urls), {
+    hosts: ["a.test", "b.test", "c.test"],
+    origins: [["a.test", 9], ["a.test", 10], ["a.test", 443], ["b.test", 9], ["b.test", 10], ["b.test", 443]].map(([hote, port]) => ({ hote, port })),
+  });
+});
+test("the hote.tls evidence come out by host, then by port", OWN_TIMEOUT, async () => {
+  const [low, high] = [tls12, tls13].sort((a, b) => a - b) as [number, number];
+  const evidence = await probeHosts([`https://localhost:${low}/`, `https://127.0.0.1:${high}/`, `https://127.0.0.1:${low}/`], { resolver: resolver({ localhost: [["127.0.0.1"], "ENODATA"] }) });
+  assert.deepEqual(evidence.filter((e) => e.type === "hote.tls").map((e) => [e.charge.hote, e.charge.port]), [["127.0.0.1", low], ["127.0.0.1", high], ["localhost", low]]);
 });

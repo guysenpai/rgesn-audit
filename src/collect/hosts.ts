@@ -19,7 +19,7 @@ const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // no
 type Origin = { hote: string; port: number };
 
 /** Every distinct host, and every distinct https origin, of the URLs, in order. Validates them all before anything is probed. */
-function targetsOf(urls: readonly string[]): { hosts: string[]; origins: Origin[] } {
+export function targetsOf(urls: readonly string[]): { hosts: string[]; origins: Origin[] } {
   const hosts = new Set<string>();
   const origins = new Map<string, Origin>();
   urls.forEach((url, index) => {
