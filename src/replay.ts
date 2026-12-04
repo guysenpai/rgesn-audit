@@ -11,7 +11,7 @@ import { renderReport } from "./report/markdown.ts";
 
 export type ReplayResult = { evaluation: Evaluation; fichiers: { evaluation: string; rapport: string }; avertissements: string[] };
 
-const toolVersion = (): string => JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+export const toolVersion = (): string => JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 const statOrNull = (path: string) => {
   try {

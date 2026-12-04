@@ -1,4 +1,5 @@
-# Runs the CI rules of ADR-002 D7 (rules 7 to 13) on every pull request.
+# Runs the CI rules of ADR-002 D7 (rules 7 to 13) on every pull request. The job also runs the tests that need a browser:
+# Chromium is installed, and CONSTAT_REQUIRE_BROWSER makes those tests fail instead of being skipped if it is missing.
 name: referential
 
 on:
@@ -23,8 +24,11 @@ jobs:
       # poppler is needed by rule 8 only: the shipped tool never reads the PDF (ADR-002 D2).
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils unzip
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
+        env:
+          CONSTAT_REQUIRE_BROWSER: "1"
       # Runs even when a test failed: its lines name the rule and the text that differ.
       - run: npm run verify:referential
         if: ${{ !cancelled() }}

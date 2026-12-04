@@ -1,29 +1,48 @@
-// `constat rejouer`: the command line of the replay.
+// `constat auditer` and `constat rejouer`: the command line of the audit and of the replay.
 import { parseArgs } from "node:util";
+import { audit } from "./audit.ts";
 import { stateLabel } from "./report/markdown.ts";
-import { replay } from "./replay.ts";
+import { type ReplayResult, replay } from "./replay.ts";
 
-const USAGE = "rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]";
+const REJOUER = "rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]";
+const COMMANDS = new Map<string, { usage: string; run(args: string[]): void | Promise<void> }>([
+  ["auditer", { usage: "auditer [--config <fichier>] [--sortie <dossier>]", run: auditer }],
+  ["rejouer", { usage: REJOUER, run: rejouer }],
+]);
+const USAGE = [...COMMANDS.values()].map(({ usage }) => `constat ${usage}`).join(" | ");
+
+// The paths come after the criteria, the two files last.
+function print({ evaluation, fichiers, avertissements }: ReplayResult, ...paths: string[]): void {
+  for (const warning of avertissements) console.error(warning); // the output holds only the results, for a script to read
+  for (const criterion of evaluation.criteres.filter(({ exigences }) => exigences.length > 0)) console.log(`${criterion.id}  ${stateLabel(criterion)}`);
+  for (const path of [...paths, fichiers.evaluation, fichiers.rapport]) console.log(path);
+}
 
 function rejouer(args: string[]): void {
   const { values } = parseArgs({ args, options: { jeu: { type: "string" }, date: { type: "string" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
-  if (values.jeu === undefined) throw new Error(`--jeu is required: ${USAGE}`);
-  const { evaluation, fichiers, avertissements } = replay({ jeu: values.jeu, sortie: values.sortie, date: values.date });
-  for (const warning of avertissements) console.error(warning); // the output holds only the results, for a script to read
-  for (const criterion of evaluation.criteres.filter(({ exigences }) => exigences.length > 0)) console.log(`${criterion.id}  ${stateLabel(criterion)}`);
-  console.log(fichiers.evaluation);
-  console.log(fichiers.rapport);
+  if (values.jeu === undefined) throw new Error(`--jeu is required: ${REJOUER}`);
+  print(replay({ jeu: values.jeu, sortie: values.sortie, date: values.date }));
+}
+
+async function auditer(args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { config: { type: "string", default: "constat.config.ts" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
+  const result = await audit({ config: values.config, sortie: values.sortie });
+  print(result, result.jeu);
 }
 
 export async function main(argv: string[]): Promise<number> {
   try {
-    const [command, ...args] = argv;
-    if (command !== "rejouer") throw new Error(command === undefined ? `no command: ${USAGE}` : `unknown command ${JSON.stringify(command)}: ${USAGE}`);
-    rejouer(args);
+    const [name, ...args] = argv;
+    const command = name === undefined ? undefined : COMMANDS.get(name);
+    if (command === undefined) throw new Error(name === undefined ? `no command: ${USAGE}` : `unknown command ${JSON.stringify(name)}: ${USAGE}`);
+    await command.run(args);
     return 0;
   } catch (error) {
-    // One line whatever the message: loadMapping lists its errors on several.
-    console.error((error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, " ").trim());
+    const message = error instanceof Error ? error.message : String(error);
+    // An argument parseArgs refuses (an unknown option, say) is answered with the usage of both commands.
+    const usage = error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS_") ? ` — usage: ${USAGE}` : "";
+    // One line whatever the message: loadMapping lists its errors on several, and so does an audit on faulty declarations.
+    console.error(`${message}${usage}`.replace(/\s*\n\s*/g, " ").trim());
     return 1;
   }
 }
