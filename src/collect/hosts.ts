@@ -4,6 +4,7 @@ import { promises as dnsPromises } from "node:dns";
 import { isIP } from "node:net";
 import { connect } from "node:tls";
 import { originOf } from "../checks/network.ts";
+import { asHost } from "../evidence/types.ts";
 
 export type HostEvidence = { type: "hote.dns" | "hote.tls"; charge: Record<string, unknown> };
 export type Resolver = { resolve4(host: string): Promise<string[]>; resolve6(host: string): Promise<string[]> };
@@ -25,6 +26,8 @@ export function targetsOf(urls: readonly string[]): { hosts: string[]; origins: 
   urls.forEach((url, index) => {
     // originOf's own errors quote the scheme, and URL's carries the input: the message here says only which URL.
     const origin = (() => { try { return originOf(url); } catch { throw new Error(`urls[${index}]: not an http(s) URL`); } })();
+    // The kernel stores a host only in its own class: refuse the others here, before any lookup, rather than hand it evidence it throws on.
+    if (asHost(origin.hote) !== origin.hote) throw new Error(`${origin.hote}: not a host name the kernel accepts`);
     hosts.add(origin.hote);
     if (origin.scheme === "https") origins.set(`${origin.hote}:${origin.port}`, { hote: origin.hote, port: origin.port });
   });

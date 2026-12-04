@@ -225,3 +225,13 @@ test("the hote.tls evidence come out by host, then by port", OWN_TIMEOUT, async 
   const evidence = await probeHosts([`https://localhost:${low}/`, `https://127.0.0.1:${high}/`, `https://127.0.0.1:${low}/`], { resolver: resolver({ localhost: [["127.0.0.1"], "ENODATA"] }) });
   assert.deepEqual(evidence.filter((e) => e.type === "hote.tls").map((e) => [e.charge.hote, e.charge.port]), [["127.0.0.1", low], ["127.0.0.1", high], ["localhost", low]]);
 });
+
+test("a host the kernel would refuse fails the probe before any lookup", async () => {
+  for (const host of ["a$b.test", "a+b.test"]) {
+    assert.deepEqual([new URL(`http://${host}/`).hostname], [host]); // a valid URL: URL does not refuse it
+    const asked: string[] = [];
+    const spy: Resolver = { resolve4: async (name) => { asked.push(name); return ["192.0.2.1"]; }, resolve6: async () => [] };
+    await assert.rejects(probeHosts(["http://app.test/", `http://${host}/`], { resolver: spy }), new RegExp(`^Error: ${host.replace(/[$+.]/g, "\\$&")}: not a host name the kernel accepts$`));
+    assert.deepEqual(asked, [], "a host was looked up before the others were checked");
+  }
+});
