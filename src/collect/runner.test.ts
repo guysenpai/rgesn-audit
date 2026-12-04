@@ -1,9 +1,11 @@
 import { after, before, describe, test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { type Browser, type LaunchOptions, chromium } from "playwright";
 import { witnessAudit } from "../../witness/audit.ts";
 import { startWitness } from "../../witness/server.ts";
@@ -197,16 +199,18 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
   test("any other failure once the set is open removes it and closes the browser", async (t) => {
     const browsers = launched(t);
     const sortie = temporary();
+    const listeners = process.listenerCount("unhandledRejection");
     const probe = async () => [{ type: "hote.dns" as const, charge: { hote: "127.0.0.1", litteral: true } }]; // its counts are missing
     await assert.rejects(collect(witnessAudit(witness.url), { sortie, outil: "0.1.0", quietMs: 200, probe }),
       (error: unknown) => error instanceof EvidenceRefused && error.field === "adresses_ipv4");
     assert.deepEqual(readdirSync(join(sortie, "jeux")), []);
     assert.deepEqual(browsers.map((browser) => browser.isConnected()), [false]);
+    assert.equal(process.listenerCount("unhandledRejection"), listeners);
   });
   test("a GITHUB_SHA that is not a commit fails the run before the set is opened or the browser started", async (t) => {
     const browsers = launched(t);
     const sortie = temporary();
-    const saved = process.env.GITHUB_SHA;
+    const saved = process.env.GITHUB_SHA, listeners = process.listenerCount("unhandledRejection");
     process.env.GITHUB_SHA = "main";
     try {
       await assert.rejects(collect(witnessAudit(witness.url), { sortie, outil: "0.1.0" }), { message: "GITHUB_SHA: expected 40 or 64 lowercase hexadecimal characters" });
@@ -214,9 +218,55 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
       if (saved === undefined) delete process.env.GITHUB_SHA;
       else process.env.GITHUB_SHA = saved;
     }
-    assert.deepEqual([readdirSync(sortie), browsers], [[], []]);
+    assert.deepEqual([readdirSync(sortie), browsers, process.listenerCount("unhandledRejection")], [[], [], listeners]);
+  });
+
+  // Fix round 1.
+
+  /**
+   * Collects the witness in a process of its own, with the step liste replaced by `variant`, and reads its set back. A process of its own:
+   * node:test fails a test on any unhandled rejection, whoever handles it, while a user's process only dies of one that nobody handles.
+   */
+  async function collectApart(variant: "waitForResponse" | "waitFor") {
+    const sortie = temporary();
+    const modules = ["./runner.ts", "../../witness/audit.ts", "../../witness/server.ts"].map((path) => new URL(path, import.meta.url).href);
+    const { stdout, stderr } = await execute(process.execPath, ["--input-type=module", "-e", APART, ...modules, sortie, variant]);
+    const { listeners, directory } = JSON.parse(stdout) as { listeners: number[]; directory: string };
+    return { listeners, lines: stderr.split("\n").filter((line) => line !== ""), jeu: readSet(directory).jeu };
+  }
+  test("a promise a failing step leaves behind, rejected when its context closes, is one console line and the run goes on", async () => {
+    const { listeners, lines, jeu: failed } = await collectApart("waitForResponse");
+    assert.deepEqual(releves(failed, "reseau"), ["chromium-froid accueil ok", "chromium-froid liste echec", "chromium-froid fiche ignore",
+      "chromium-chaud accueil echec", "chromium-chaud liste ignore", "chromium-chaud fiche ignore"]);
+    assert.deepEqual(lines.filter((line) => !line.startsWith("step ")), Array(2).fill("a promise left by a step was rejected: page.waitForResponse: Target page, context or browser has been closed"));
+    assert.deepEqual(listeners, [0, 0]);
+  });
+  test("so is a floating waitFor of a step that succeeds", async () => {
+    const { listeners, lines, jeu: floating } = await collectApart("waitFor");
+    assert.deepEqual(releves(floating, "reseau"), ["chromium-froid", "chromium-chaud"].flatMap((profil) => ["accueil", "liste", "fiche"].map((etape) => `${profil} ${etape} ok`)));
+    assert.ok(lines.length > 0 && lines.every((line) => /^a promise left by a step was rejected: locator\.waitFor: [^\n]+$/.test(line)), lines.join("\n"));
+    assert.deepEqual(listeners, [0, 0]);
   });
 });
+
+const execute = promisify(execFile);
+// The program collectApart runs: its arguments are the URLs of the runner, the witness audit and server, then the sortie and the variant.
+const APART = `
+const [runner, audit, server, sortie, variant] = process.argv.slice(1);
+const { collect } = await import(runner);
+const { witnessAudit } = await import(audit);
+const { startWitness } = await import(server);
+const witness = await startWitness();
+const config = witnessAudit(witness.url);
+const liste = config.parcours[0].etapes[1], original = liste.run;
+liste.run = variant === "waitForResponse"
+  ? async (page) => { const response = page.waitForResponse("**/never"); await page.locator("#absent").click({ timeout: 500 }); await response; }
+  : async (page) => { await original(page); void page.locator("#absent").waitFor(); };
+const before = process.listenerCount("unhandledRejection");
+const { directory } = await collect(config, { sortie, outil: "0.1.0", quietMs: 200 });
+console.log(JSON.stringify({ listeners: [before, process.listenerCount("unhandledRejection")], directory }));
+await witness.close();
+`;
 
 test("the commit is GITHUB_SHA when it is a full hash, null when it is absent or empty, and refused otherwise without being quoted", () => {
   const sha1 = "0123456789abcdef0123456789abcdef01234567", sha256 = "0123456789abcdef".repeat(4);

@@ -127,6 +127,18 @@ async function probeProfile(writer: SetWriter, profil: string, urls: readonly st
 export async function collect(config: AuditConfig, options: CollectOptions): Promise<{ id: Id; directory: string }> {
   assertBrowserInstalled();
   const commit = commitOf(process.env);
+  // While the run lasts, a rejection nobody handles is almost always a promise a step left behind (a waitForResponse, a floating
+  // waitFor), rejected when its context closed. Without a listener it would end the process and leave the working set on disk.
+  const leftover = (reason: unknown) => console.error(`a promise left by a step was rejected: ${firstLine(reason)}`);
+  process.on("unhandledRejection", leftover);
+  try {
+    return await collectInto(config, options, commit);
+  } finally {
+    process.off("unhandledRejection", leftover);
+  }
+}
+
+async function collectInto(config: AuditConfig, options: CollectOptions, commit: string | null): Promise<{ id: Id; directory: string }> {
   const canaris = config.canaris ?? [];
   const iterations = config.iterations ?? 1; // defineAudit fills no default
   const now = options.now ?? (() => new Date());
