@@ -235,3 +235,14 @@ test("a host the kernel would refuse fails the probe before any lookup", async (
     assert.deepEqual(asked, [], "a host was looked up before the others were checked");
   }
 });
+
+test("a DNS lookup is bounded by timeoutMs, and its timer is cleared whatever the way out", OWN_TIMEOUT, async () => {
+  const never: Resolver = { resolve4: () => new Promise(() => {}), resolve6: async () => ["2001:db8::1"] }; // holds no handle: the process can end
+  const timersBefore = timers();
+  await assert.rejects(probeHosts(["http://a.test/"], { resolver: never, timeoutMs: 100 }), /^Error: a\.test: ETIMEDOUT$/);
+  assert.ok(timers() <= timersBefore, "a timer is pending after a time-out");
+  await probeHosts(["http://a.test/"], { resolver: resolver({ "a.test": [["192.0.2.1"], "ENODATA"] }), timeoutMs: 600_000 });
+  assert.ok(timers() <= timersBefore, "a timer is pending after an answer");
+  await assert.rejects(probeHosts(["http://a.test/"], { resolver: resolver({ "a.test": ["ESERVFAIL", "ENODATA"] }), timeoutMs: 600_000 }), /^Error: a\.test: ESERVFAIL$/);
+  assert.ok(timers() <= timersBefore, "a timer is pending after an error");
+});

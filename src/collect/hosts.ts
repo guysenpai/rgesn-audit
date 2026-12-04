@@ -19,6 +19,16 @@ const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // no
 
 type Origin = { hote: string; port: number };
 
+const timedOut = () => Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+
+/** The result of `work`, or an ETIMEDOUT error once timeoutMs has passed. The timer is cleared whichever comes first. */
+// shortcut: a lookup that times out is abandoned, not cancelled (an injected resolver has no way to cancel); upgrade to a dns.Resolver and its cancel() if abandoned lookups ever pile up.
+function within<T>(timeoutMs: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timedOut()), timeoutMs); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 /** Every distinct host, and every distinct https origin, of the URLs, in order. Validates them all before anything is probed. */
 export function targetsOf(urls: readonly string[]): { hosts: string[]; origins: Origin[] } {
   const hosts = new Set<string>();
@@ -34,12 +44,12 @@ export function targetsOf(urls: readonly string[]): { hosts: string[]; origins: 
   return { hosts: [...hosts].sort(byCodeUnit), origins: [...origins.values()].sort((a, b) => byCodeUnit(a.hote, b.hote) || a.port - b.port) };
 }
 
-async function dnsEvidence(host: string, resolver: Resolver): Promise<HostEvidence> {
+async function dnsEvidence(host: string, resolver: Resolver, timeoutMs: number): Promise<HostEvidence> {
   const family = isIP(unbracketed(host));
   if (family !== 0) return { type: "hote.dns", charge: { hote: host, litteral: true, adresses_ipv4: family === 4 ? 1 : 0, adresses_ipv6: family === 6 ? 1 : 0 } };
   const count = async (lookup: () => Promise<string[]>) => {
     try {
-      return (await lookup()).length;
+      return (await within(timeoutMs, lookup())).length;
     } catch (error) {
       const code = codeOf(error);
       if (code === "ENODATA" || code === "ENOTFOUND") return 0; // no record of that kind
@@ -59,7 +69,7 @@ function tlsEvidence({ hote, port }: Origin, timeoutMs: number): Promise<HostEvi
     const address = unbracketed(hote);
     // rejectUnauthorized is off: the probe only reads the version negotiated and sends nothing (T20). It is the one place a certificate is not checked.
     const socket = connect({ host: address, port, ...(isIP(address) === 0 ? { servername: hote } : {}), rejectUnauthorized: false });
-    const timer = setTimeout(() => socket.destroy(Object.assign(new Error("timed out"), { code: "ETIMEDOUT" })), timeoutMs);
+    const timer = setTimeout(() => socket.destroy(timedOut()), timeoutMs);
     // The timer is cleared and the socket destroyed before the promise settles, whatever the way out: nothing outlives the probe.
     const end = () => { clearTimeout(timer); socket.destroy(); };
     socket.on("error", (error) => { end(); reject(new Error(`${hote}:${port}: ${codeOf(error)}`)); }); // on, not once: an error after the first would be thrown uncaught
@@ -71,7 +81,10 @@ function tlsEvidence({ hote, port }: Origin, timeoutMs: number): Promise<HostEvi
   });
 }
 
-/** Every task settles before the first failure in order is thrown: no probe is left running behind a failure, and which error is thrown is not a race. */
+/**
+ * Every task has settled, by its own end or by its time-out, when the first failure in order is thrown: none is awaited for ever or left
+ * running behind a failure (but for a lookup abandoned at its time-out, see within), and which error is thrown is not a race.
+ */
 async function allOrFirstFailure<T>(tasks: Promise<T>[]): Promise<T[]> {
   return (await Promise.allSettled(tasks)).map((outcome) => {
     if (outcome.status === "rejected") throw outcome.reason;
@@ -83,7 +96,7 @@ async function allOrFirstFailure<T>(tasks: Promise<T>[]): Promise<T[]> {
 export async function probeHosts(urls: readonly string[], options: { resolver?: Resolver; timeoutMs?: number } = {}): Promise<HostEvidence[]> {
   const { resolver = dnsPromises, timeoutMs = 10_000 } = options;
   const { hosts, origins } = targetsOf(urls);
-  const dns = await allOrFirstFailure(hosts.map((host) => dnsEvidence(host, resolver)));
+  const dns = await allOrFirstFailure(hosts.map((host) => dnsEvidence(host, resolver, timeoutMs)));
   const tls = await allOrFirstFailure(origins.map((origin) => tlsEvidence(origin, timeoutMs)));
   return [...dns, ...tls];
 }
