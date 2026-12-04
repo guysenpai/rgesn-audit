@@ -1,6 +1,6 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,17 +30,23 @@ function project(url: string, yaml = WITNESS_YAML) {
   return { config: join(directory, "constat.config.ts"), sortie: join(directory, ".constat") };
 }
 
+/** Runs the command as the user does, and keeps what it prints on each stream. */
+async function run(argv: string[]) {
+  const out: string[] = [], err: string[] = [];
+  const { log, error } = { log: console.log, error: console.error };
+  console.log = (line: string) => { out.push(line); };
+  console.error = (line: string) => { err.push(line); };
+  try { return { code: await main(argv), out, err }; } finally { console.log = log; console.error = error; }
+}
+
 test("a faulty ecoconception.yaml stops the audit before the browser starts", async () => {
   const { config, sortie } = project("http://127.0.0.1:1", 'version: 1\nreponses:\n  - exigence: "6.3/compression-texte"\n    decison: conforme\n');
   await assert.rejects(audit({ config, sortie }), /reponses\[0\] \(6\.3\/compression-texte\)/);
   assert.ok(!existsSync(sortie));
 });
 test("the command fails in one line on a missing config", async () => {
-  const errors: string[] = [];
-  const original = console.error;
-  console.error = (line: string) => { errors.push(line); };
-  try { assert.equal(await main(["auditer", "--config", join(tmpdir(), "absent.config.ts")]), 1); } finally { console.error = original; }
-  assert.equal(errors.length, 1);
+  const { code, err } = await run(["auditer", "--config", join(tmpdir(), "absent.config.ts")]);
+  assert.deepEqual([code, err.length], [1, 1]);
 });
 
 describe("auditing the witness", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
@@ -87,24 +93,14 @@ export default defineAudit({ url, delais: { etape_ms: 500, calme_ms: 1500, plafo
   });
   test("the command prints the criteria and the set", async () => {
     const { config, sortie } = project(witness.url);
-    const lines: string[] = [];
-    const original = console.log;
-    console.log = (line: string) => { lines.push(line); };
-    try { assert.equal(await main(["auditer", "--config", config, "--sortie", sortie]), 0); } finally { console.log = original; }
+    const { code, out: lines } = await run(["auditer", "--config", config, "--sortie", sortie]);
+    assert.equal(code, 0);
     assert.ok(lines.includes("6.2  non conforme (mesure)") && lines.includes("1.3  conforme (déclaration)"));
     assert.ok(lines.some((line) => line.includes(join(sortie, "jeux"))));
   });
 });
 
 // What the brief states without a test of its own, and the decisions added to it.
-
-async function run(argv: string[]) {
-  const out: string[] = [], err: string[] = [];
-  const { log, error } = { log: console.log, error: console.error };
-  console.log = (line: string) => { out.push(line); };
-  console.error = (line: string) => { err.push(line); };
-  try { return { code: await main(argv), out, err }; } finally { console.log = log; console.error = error; }
-}
 
 test("no command, an unknown command and an unknown option or argument print one line that names both commands", async () => {
   const cases: [string[], RegExp][] = [
