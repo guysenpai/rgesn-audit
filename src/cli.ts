@@ -1,4 +1,5 @@
-// `rgesn-audit auditer` and `rgesn-audit rejouer`: the command line of the audit and of the replay.
+// `rgesn-audit auditer`, `rgesn-audit rejouer` and `rgesn-audit ouvrir`: the command line of the audit, of the replay and of the page.
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { audit } from "./audit.ts";
@@ -6,6 +7,7 @@ import { isRealDate, REAL_DATE_HINT } from "./evidence/records.ts";
 import { isHttpUrl } from "./journey/config.ts";
 import { stateLabel } from "./report/markdown.ts";
 import { type ReplayResult, replay, toolVersion } from "./replay.ts";
+import { startWeb } from "./web/server.ts";
 
 const REJOUER = "rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]";
 // .mts first: Node loads it as a module in every project, .ts only where package.json says "type": "module".
@@ -13,6 +15,7 @@ const DEFAULT_CONFIGS = ["rgesn-audit.config.mts", "rgesn-audit.config.ts"];
 const COMMANDS = new Map<string, { usage: string; run(args: string[]): void | Promise<void> }>([
   ["auditer", { usage: "auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", run: auditer }],
   ["rejouer", { usage: REJOUER, run: rejouer }],
+  ["ouvrir", { usage: "ouvrir [--port <port>] [--sortie <dossier>] [--sans-ouvrir]", run: ouvrir }],
 ]);
 const USAGES = [...COMMANDS.values()].map(({ usage }) => `rgesn-audit ${usage}`);
 const USAGE = USAGES.join(" | ");
@@ -53,6 +56,28 @@ async function auditer(args: string[]): Promise<void> {
   if (!result.tookPlace) throw new Error("no critical step could be measured: the audit did not take place");
 }
 
+// Best effort, never through a shell: when no browser opens, the printed address is enough.
+function openInBrowser(url: string): void {
+  const [command, args]: [string, string[]] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+  const child = spawn(command, args, { stdio: "ignore", detached: true });
+  child.on("error", () => {});
+  child.unref();
+}
+
+async function ouvrir(args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { port: { type: "string", default: "8730" }, sortie: { type: "string", default: ".rgesn-audit" }, "sans-ouvrir": { type: "boolean", default: false } }, allowPositionals: false });
+  // Refused here, where it enters: listen would take "1.5", "0x10" or "" for a port.
+  if (!/^\d+$/.test(values.port) || Number(values.port) > 65535) throw new Error(`--port: expected an integer from 0 to 65535, got ${JSON.stringify(values.port)}`);
+  const web = await startWeb({ sortie: values.sortie, port: Number(values.port) }).catch((error: unknown) => {
+    const taken = error instanceof Error && "code" in error && error.code === "EADDRINUSE";
+    throw taken ? new Error(`port ${values.port} is already taken: choose another one with --port <port>`, { cause: error }) : error;
+  });
+  console.log(web.url);
+  if (!values["sans-ouvrir"]) openInBrowser(web.url);
+  await new Promise((resolve) => process.once("SIGINT", resolve));
+  await web.close();
+}
+
 export async function main(argv: string[]): Promise<number> {
   try {
     const [name, ...args] = argv;
@@ -70,7 +95,7 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // An argument parseArgs refuses (an unknown option, say) is answered with the usage of both commands.
+    // An argument parseArgs refuses (an unknown option, say) is answered with the usage of every command.
     const usage = error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS_") ? ` — usage: ${USAGE}` : "";
     // One line whatever the message: loadMapping lists its errors on several, and so does an audit on faulty declarations; ";" keeps them apart.
     console.error(`${message.trim().replace(/\s*\n\s*/g, " ; ")}${usage}`);

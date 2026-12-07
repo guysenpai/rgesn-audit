@@ -1,9 +1,10 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 import { startWitness } from "../../witness/server.ts";
@@ -11,6 +12,8 @@ import { loadReferential } from "../referential/load.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
 import { startWeb } from "./server.ts";
 
+// Each child is killed after CHILD_MS; each test waits longer, so that a child that hangs fails with its own message.
+const CHILD_MS = 60_000;
 const directories: string[] = [];
 after(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
 const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-")); directories.push(directory); return directory; };
@@ -200,5 +203,39 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     assert.deepEqual(errors, []);
     assert.deepEqual(foreign, []);
     await page.close();
+  });
+});
+
+/** The command as a person starts it, from the sources, in a directory of its own. */
+function ouvrir(...args: string[]) {
+  const child: ChildProcessWithoutNullStreams = spawn(process.execPath, [resolve("src/rgesn-audit.ts"), "ouvrir", "--sans-ouvrir", ...args], { cwd: temporary(), timeout: CHILD_MS });
+  let out = "", err = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => { out += chunk; });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => { err += chunk; });
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  const address = new Promise<string>((resolve, reject) => {
+    child.stdout.on("data", () => { if (out.includes("\n")) resolve(out.split("\n")[0]!); });
+    void exited.then((code) => reject(new Error(`exited with ${code} before printing an address: ${err}`)));
+  });
+  return { child, address, exited, output: () => ({ out, err }) };
+}
+
+describe("the command ouvrir", { timeout: 3 * CHILD_MS }, () => {
+  test("it prints the address, which answers; a second one on the same port says so in one line and returns 1; Ctrl-C ends the first with 0", async () => {
+    const first = ouvrir("--port", "0");
+    try {
+      const url = await first.address;
+      assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.equal((await fetch(url)).status, 200);
+      const port = new URL(url).port;
+      const second = spawnSync(process.execPath, [resolve("src/rgesn-audit.ts"), "ouvrir", "--sans-ouvrir", "--port", port], { cwd: temporary(), encoding: "utf8", timeout: CHILD_MS });
+      assert.deepEqual([second.status, second.stdout], [1, ""], String(second.error));
+      assert.equal(second.stderr, `port ${port} is already taken: choose another one with --port <port>\n`);
+    } finally {
+      first.child.kill("SIGINT");
+    }
+    assert.equal(await first.exited, 0);
+    const { out, err } = first.output();
+    assert.deepEqual([out.split("\n").length, err], [2, ""]); // one line, then the end of the output
   });
 });

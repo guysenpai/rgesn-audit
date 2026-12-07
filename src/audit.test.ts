@@ -109,21 +109,29 @@ export default defineAudit({ url, delais: { etape_ms: 500, calme_ms: 1500, plafo
 
 // What the brief states without a test of its own, and the decisions added to it.
 
-test("no command, an unknown command and an unknown option or argument print one line that names both commands", async () => {
+test("no command, an unknown command and an unknown option or argument print one line that names the three commands", async () => {
   const cases: [string[], RegExp][] = [
     [[], /^no command/], [["inconnue"], /inconnue/],
     [["auditer", "--inconnue"], /--inconnue/], [["rejouer", "--jeu", "x", "--inconnue"], /--inconnue/], [["auditer", "x"], /positional|argument/i],
+    [["ouvrir", "--inconnue"], /--inconnue/], [["ouvrir", "x"], /positional|argument/i],
   ];
   for (const [argv, message] of cases) {
     const { code, out, err } = await run(argv);
     assert.deepEqual([code, out, err.length], [1, [], 1], argv.join(" "));
     assert.match(err[0]!, message);
-    assert.ok(!err[0]!.includes("\n") && err[0]!.includes("rgesn-audit auditer") && err[0]!.includes("rgesn-audit rejouer"), err[0]);
+    assert.ok(!err[0]!.includes("\n") && ["auditer", "rejouer", "ouvrir"].every((name) => err[0]!.includes(`rgesn-audit ${name}`)), err[0]);
     assert.ok(err[0]!.includes("--url <adresse>"), err[0]); // the usage of auditer shows the option
   }
 });
-test("--help and -h print the usage of both commands on the output; --version prints the version of the package; all return 0", async () => {
-  const usage = ["rgesn-audit auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", "rgesn-audit rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]"];
+test("ouvrir refuses a port that is not an integer from 0 to 65535, in one line, before it listens", async () => {
+  for (const port of ["abc", "65536", "-1", "1.5", "", "0x10"]) {
+    assert.deepEqual(await run(["ouvrir", "--sans-ouvrir", `--port=${port}`]),
+      { code: 1, out: [], err: [`--port: expected an integer from 0 to 65535, got ${JSON.stringify(port)}`] }, port);
+  }
+});
+test("--help and -h print the usage of the three commands on the output; --version prints the version of the package; all return 0", async () => {
+  const usage = ["rgesn-audit auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", "rgesn-audit rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]",
+    "rgesn-audit ouvrir [--port <port>] [--sortie <dossier>] [--sans-ouvrir]"];
   for (const flag of ["--help", "-h"]) assert.deepEqual(await run([flag]), { code: 0, out: usage, err: [] }, flag);
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.deepEqual(await run(["--version"]), { code: 0, out: [version], err: [] });
