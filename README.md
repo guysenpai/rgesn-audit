@@ -15,14 +15,14 @@ npm ci
 npm pack
 ```
 
-`npm pack` crée le fichier `rgesn-audit-0.1.0.tgz`. Dans votre projet :
+`npm pack` crée dans le clone une archive, `rgesn-audit-<version>.tgz`. Gardez-y seulement la dernière : la commande suivante prend l'archive qu'elle y trouve. Dans votre projet :
 
 ```bash
-npm install --no-audit ../rgesn-audit/rgesn-audit-0.1.0.tgz
+npm install ../rgesn-audit/rgesn-audit-*.tgz
 npx playwright install chromium
 ```
 
-La première commande installe l'outil et ce dont il a besoin : Playwright, qui pilote le navigateur, et yaml. L'option `--no-audit` évite d'envoyer au registre npm le nom de l'outil, qui n'y est pas publié. La seconde télécharge Chromium ; s'il est déjà là, elle ne fait rien. Sous Linux, ajoutez `--with-deps` : Chromium a besoin de bibliothèques du système, et cette option les installe avec lui.
+La première commande installe l'outil et ce dont il a besoin : Playwright, qui pilote le navigateur, et yaml. La seconde télécharge Chromium ; s'il est déjà là, elle ne fait rien. Sous Linux, ajoutez `--with-deps` : Chromium a besoin de bibliothèques du système, et cette option les installe avec lui.
 
 ## Premier audit
 
@@ -50,7 +50,7 @@ Le premier chemin est le jeu de preuves : ce que l'outil a observé, gardé tel 
 
 ## Une visite plus longue
 
-Pour auditer plusieurs pages, ou une page qui demande une action (un clic, une connexion), décrivez la visite dans un fichier `rgesn-audit.config.ts`, à la racine de votre projet :
+Pour auditer plusieurs pages, ou une page qui demande une action (un clic, une connexion), décrivez la visite dans un fichier `rgesn-audit.config.mts`, à la racine de votre projet :
 
 ```ts
 import { defineAudit } from "rgesn-audit";
@@ -70,21 +70,17 @@ export default defineAudit({
 });
 ```
 
-Puis, dans votre projet (sans option, la commande lit `rgesn-audit.config.ts` dans le dossier courant) :
+Puis, dans votre projet (sans option, la commande lit `rgesn-audit.config.mts` dans le dossier courant) :
 
 ```bash
 npx rgesn-audit auditer
 ```
 
+L'extension `.mts` fait lire le fichier comme un module JavaScript (il utilise `import`), quel que soit votre projet. Le nom `rgesn-audit.config.ts` convient aussi, dans un projet dont le `package.json` contient `"type": "module"`.
+
 - `url` est l'adresse du site. Son hôte (ici `votre-site.example`) est sous votre contrôle : l'outil juge ce qu'il sert, et voit les autres hôtes comme des services tiers. Si votre service en a plusieurs (une API, un serveur d'images), listez-les tous dans `hotes_controles`, celui de `url` compris.
 - Un parcours est une visite : une suite d'étapes. `critique: true` marque une visite essentielle au service ; il en faut au moins une.
 - Une étape a un nom (`id`, en minuscules, chiffres et tirets) et une fonction `run`. Cette fonction reçoit l'onglet du navigateur, une [page Playwright](https://playwright.dev/docs/api/class-page) : `page.goto`, `page.getByRole(…).click()`, `page.getByLabel(…).fill(…)`.
-
-Le fichier est un module JavaScript moderne (il utilise `import`). Il se lit tel quel si le `package.json` de votre projet contient `"type": "module"`. Sinon, nommez-le `rgesn-audit.config.mts` et lancez :
-
-```bash
-npx rgesn-audit auditer --config rgesn-audit.config.mts
-```
 
 Ce qu'il faut savoir en écrivant les étapes :
 
