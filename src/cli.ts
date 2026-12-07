@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { audit } from "./audit.ts";
 import { isRealDate, REAL_DATE_HINT } from "./evidence/records.ts";
+import { isHttpUrl } from "./journey/config.ts";
 import { stateLabel } from "./report/markdown.ts";
 import { type ReplayResult, replay, toolVersion } from "./replay.ts";
 
@@ -44,6 +45,8 @@ async function auditer(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { config: { type: "string" }, url: { type: "string" }, sortie: { type: "string", default: ".rgesn-audit" } }, allowPositionals: false });
   const { config, url, sortie } = values;
   if (config !== undefined && url !== undefined) throw new Error("--url and --config cannot be given together: --url audits one page without a configuration file");
+  // Refused here, where it enters, so that the line names the option and not the field of a configuration file.
+  if (url !== undefined && !isHttpUrl(url)) throw new Error("--url: expected an absolute http or https address, for instance https://votre-site.example");
   const result = await audit(url === undefined ? { config: config ?? defaultConfig(), sortie } : { url, sortie });
   print(result, result.jeu);
   // Written and printed all the same: the set and the report say which steps failed.

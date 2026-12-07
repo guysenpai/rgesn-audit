@@ -162,13 +162,12 @@ test("--url with --config is refused in one line that names both, and nothing is
   assert.deepEqual({ code, out, err }, { code: 1, out: [], err: ["--url and --config cannot be given together: --url audits one page without a configuration file"] });
   assert.ok(!existsSync(sortie));
 });
-test("--url with a relative address or another scheme is refused in one line, with the message a file gets, before the browser starts", async () => {
-  for (const url of ["/accueil", "ftp://127.0.0.1/"]) {
+test("an address --url refuses is named by its option, with an example, before the browser starts; a file keeps its own message", async () => {
+  for (const url of ["/accueil", "ftp://127.0.0.1/", "localhost:58278"]) {
     const { config, sortie } = project(url);
-    const inFile = await run(["auditer", "--config", config, "--sortie", sortie]);
-    const { code, out, err } = await run(["auditer", "--url", url, "--sortie", sortie]);
-    assert.deepEqual([code, out, err.length], [1, [], 1], url);
-    assert.deepEqual(inFile.err, [`${config}: ${err[0]}`], url);
+    assert.deepEqual(await run(["auditer", "--url", url, "--sortie", sortie]),
+      { code: 1, out: [], err: ["--url: expected an absolute http or https address, for instance https://votre-site.example"] }, url);
+    assert.deepEqual((await run(["auditer", "--config", config, "--sortie", sortie])).err, [`${config}: url: expected an absolute http or https URL`], url);
     assert.ok(!existsSync(sortie), url); // the set is opened only once the browser is found
   }
 });

@@ -37,6 +37,9 @@ function checkObject(path: string, value: unknown): Record<string, unknown> {
   return value;
 }
 
+/** An absolute http or https URL: the only kind of address an audit opens. */
+export const isHttpUrl = (value: unknown): value is string => typeof value === "string" && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
+
 const isAtLeastOne = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 // Array.from visits a hole as undefined, which each element check then refuses; forEach and map would skip it.
@@ -74,7 +77,7 @@ function checkJourney(path: string, value: unknown, seen: Set<string>): boolean 
 function checkAudit(value: unknown): void {
   const config = checkObject("", value);
   checkFields("", config, ["url", "hotes_controles", "parcours", "iterations", "canaris", "declarations", "delais"]);
-  if (typeof config.url !== "string" || !URL.canParse(config.url) || !/^https?:$/.test(new URL(config.url).protocol)) fail("url", "expected an absolute http or https URL");
+  if (!isHttpUrl(config.url)) fail("url", "expected an absolute http or https URL");
   const journeys = checkList("parcours", config.parcours);
   if (journeys.length === 0) fail("parcours", "expected at least one journey");
   const names = new Set<string>();
