@@ -141,3 +141,9 @@ export async function loadConfig(path: string): Promise<{ config: AuditConfig; y
   if (yaml === null && config.declarations !== undefined) throw new Error(`declarations: no file at ${declarations}`);
   return { config, yaml };
 }
+
+/** The audit of the single page at `url`, without a configuration file: `yaml` is the text of the default declarations file of the current directory, null when it does not exist. */
+export function pageAudit(url: string): { config: AuditConfig; yaml: string | null } {
+  const config = defineAudit({ url, parcours: [{ id: "visite", critique: true, etapes: [{ id: "page", run: async (page) => { await page.goto(url); } }] }] });
+  return { config, yaml: readIfPresent(resolve(DEFAULT_DECLARATIONS), false) };
+}

@@ -16,6 +16,7 @@ import { makeSet } from "./testing/sets.ts";
 
 const directories: string[] = [];
 after(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
+const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-")); directories.push(directory); return directory; };
 
 // The verdicts asserted here rest on declared answers that expire on 2027-11-20: pushed far ahead, no test fails on a calendar date.
 // The answer that is expired on purpose (2026-06-30) stays as it is.
@@ -23,8 +24,7 @@ const WITNESS_YAML = readFileSync("witness/ecoconception.yaml", "utf8").replaceA
 
 /** A config file for the witness at `url`, with its declarations next to it. */
 function project(url: string, yaml = WITNESS_YAML) {
-  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
-  directories.push(directory);
+  const directory = temporary();
   writeFileSync(join(directory, "rgesn-audit.config.ts"), `import { witnessAudit } from ${JSON.stringify(pathToFileURL(resolve("witness/audit.ts")).href)};\nexport default witnessAudit(${JSON.stringify(url)});\n`);
   writeFileSync(join(directory, "ecoconception.yaml"), yaml);
   return { config: join(directory, "rgesn-audit.config.ts"), sortie: join(directory, ".rgesn-audit") };
@@ -37,6 +37,13 @@ async function run(argv: string[]) {
   console.log = (line: string) => { out.push(line); };
   console.error = (line: string) => { err.push(line); };
   try { return { code: await main(argv), out, err }; } finally { console.log = log; console.error = error; }
+}
+
+/** Runs the command with `directory` as the current directory. */
+async function runIn(directory: string, argv: string[]) {
+  const cwd = process.cwd();
+  process.chdir(directory);
+  try { return await run(argv); } finally { process.chdir(cwd); }
 }
 
 test("a faulty ecoconception.yaml stops the audit before the browser starts", async () => {
@@ -112,7 +119,64 @@ test("no command, an unknown command and an unknown option or argument print one
     assert.deepEqual([code, out, err.length], [1, [], 1], argv.join(" "));
     assert.match(err[0]!, message);
     assert.ok(!err[0]!.includes("\n") && err[0]!.includes("rgesn-audit auditer") && err[0]!.includes("rgesn-audit rejouer"), err[0]);
+    assert.ok(err[0]!.includes("--url <adresse>"), err[0]); // the usage of auditer shows the option
   }
+});
+
+describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
+  let witness: Awaited<ReturnType<typeof startWitness>>;
+  before(async () => { witness = await startWitness(); });
+  after(() => witness.close());
+  const declared = (set: string) => readSet(set).jeu.preuves.filter((preuve) => preuve.type.startsWith("declaration.")).length;
+
+  test("without a file: one critical journey visite with one step page, the host of the address controlled, no declaration", async () => {
+    const directory = temporary();
+    const { code, out } = await runIn(directory, ["auditer", "--url", witness.url]);
+    assert.equal(code, 0);
+    assert.deepEqual(out.slice(0, 4), ["1.3  non évalué", "3.3  non conforme (mesure)", "6.2  non évalué", "6.3  conforme (mesure)"]);
+    assert.equal(out.length, 7); // then the set, the evaluation and the report
+    const set = join(directory, out[4]!);
+    const { plan, contextes } = readSet(set).jeu;
+    assert.deepEqual(plan.parcours.map((journey) => [journey.id, journey.critique, journey.etapes.map((step) => step.id)]), [["visite", true, ["page"]]]);
+    assert.deepEqual(contextes.map((context) => context.configuration.hotes_controles), [[new URL(witness.url).hostname]]);
+    assert.equal(declared(set), 0);
+  });
+  test("with ecoconception.yaml in the current directory, the declared answers are taken", async () => {
+    const directory = temporary();
+    writeFileSync(join(directory, "ecoconception.yaml"), WITNESS_YAML);
+    const { code, out } = await runIn(directory, ["auditer", "--url", witness.url]);
+    assert.equal(code, 0);
+    assert.ok(out.includes("1.3  conforme (déclaration)"), out.join("\n"));
+    assert.ok(declared(join(directory, out[4]!)) > 0);
+  });
+});
+test("--url with --config is refused in one line that names both, and nothing is written", async () => {
+  const { config, sortie } = project("http://127.0.0.1:1");
+  const { code, out, err } = await run(["auditer", "--url", "http://127.0.0.1:1", "--config", config, "--sortie", sortie]);
+  assert.deepEqual({ code, out, err }, { code: 1, out: [], err: ["--url and --config cannot be given together: --url audits one page without a configuration file"] });
+  assert.ok(!existsSync(sortie));
+});
+test("--url with a relative address or another scheme is refused in one line, with the message a file gets, before the browser starts", async () => {
+  for (const url of ["/accueil", "ftp://127.0.0.1/"]) {
+    const { config, sortie } = project(url);
+    const inFile = await run(["auditer", "--config", config, "--sortie", sortie]);
+    const { code, out, err } = await run(["auditer", "--url", url, "--sortie", sortie]);
+    assert.deepEqual([code, out, err.length], [1, [], 1], url);
+    assert.deepEqual(inFile.err, [`${config}: ${err[0]}`], url);
+    assert.ok(!existsSync(sortie), url); // the set is opened only once the browser is found
+  }
+});
+test("with neither --url nor --config and no rgesn-audit.config.ts in the current directory, the line names the file and --url", async () => {
+  const directory = temporary();
+  const { code, out, err } = await runIn(directory, ["auditer"]);
+  assert.deepEqual([code, out, err.length], [1, [], 1]);
+  assert.match(err[0]!, /rgesn-audit\.config\.ts.*--url <adresse>/);
+  assert.ok(!existsSync(join(directory, ".rgesn-audit")));
+});
+test("audit takes a configuration file or an address, never both", () => {
+  // @ts-expect-error: the two together cannot be written; npm run typecheck fails if they ever can
+  const both: Parameters<typeof audit>[0] = { config: "rgesn-audit.config.ts", url: "https://app.test", sortie: ".rgesn-audit" };
+  assert.ok(both);
 });
 test("each fault of the declarations is one line of the error, and the command prints them on one line", async () => {
   const yaml = 'version: 1\nreponses:\n  - exigence: "6.3/compression-texte"\n    decison: conforme\n  - exigence: "1.3/inconnue"\n';
