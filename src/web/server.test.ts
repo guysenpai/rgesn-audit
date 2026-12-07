@@ -1,7 +1,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -101,6 +101,23 @@ describe("the server, without a browser", () => {
     assert.ok(!existsSync(sortie));
   });
 
+  test("an audit that cannot start answers 500 with a sentence, says why on the console, and frees the server for the next one", async (t) => {
+    const directory = temporary();
+    writeFileSync(join(directory, "ecoconception.yaml"), 'version: 1\nreponses:\n  - exigence: "1.3/inconnue"\n'); // read from the current directory, as with --url
+    const error = t.mock.method(console, "error", () => {});
+    const cwd = process.cwd();
+    process.chdir(directory);
+    try {
+      for (const attempt of ["first", "second"]) {
+        const answer = await post(web.url, { url: "http://127.0.0.1:1" });
+        assert.equal(answer.status, 500, attempt);
+        assert.match(JSON.parse(answer.body).erreur, /terminal/, attempt);
+      }
+    } finally { process.chdir(cwd); }
+    assert.equal(error.mock.callCount(), 2);
+    assert.match(String(error.mock.calls[0]!.arguments[0]), /1\.3\/inconnue/);
+    assert.ok(!existsSync(sortie));
+  });
   test("with nothing audited yet, the list of audits is empty", async () => {
     const list = await send(web.url, "/audits");
     assert.deepEqual([list.status, list.headers["content-type"], JSON.parse(list.body)], [200, "application/json; charset=utf-8", []]);
