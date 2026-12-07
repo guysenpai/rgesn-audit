@@ -22,7 +22,7 @@ npx playwright install chromium
 
 Pour passer à une version plus récente de l'outil : `git pull` dans le clone, `npm ci`, puis relancez la quatrième ligne dans votre projet.
 
-Lancez ensuite les commandes `npx rgesn-audit …` dans votre projet, là où l'outil est installé : ailleurs, `npx` irait chercher un paquet de ce nom sur le registre npm. `npx rgesn-audit --help` rappelle les options des deux commandes.
+Lancez ensuite les commandes `npx rgesn-audit …` dans votre projet, là où l'outil est installé : ailleurs, `npx` irait chercher un paquet de ce nom sur le registre npm. `npx rgesn-audit --help` rappelle les options des trois commandes.
 
 ## Premier audit
 
@@ -56,6 +56,20 @@ Un critère est fait de plusieurs exigences, des points que l'on vérifie un à 
 Entre parenthèses, ce qui fonde le verdict : `mesure`, ce que l'outil a observé, ou `déclaration`, ce que votre équipe a déclaré.
 
 Le premier chemin est le jeu de preuves : ce que l'outil a observé, gardé tel quel. Le dernier est le rapport, en Markdown : c'est le fichier à ouvrir. Il donne l'état de chaque exigence, ce qui a été mesuré ou déclaré, et comment atteindre la conformité : c'est là qu'il faut regarder quand une ligne surprend. Dans l'exemple ci-dessus, `6.2  non évalué` vient de ce que `6.2/cache-navigateur` est conforme par la mesure, alors que `6.2/strategie-cache-documentee` attend une déclaration.
+
+## Depuis une page web
+
+Le même audit se lance depuis une page web, que l'outil sert sur votre machine. Dans votre projet :
+
+```bash
+npx rgesn-audit ouvrir
+```
+
+La commande affiche l'adresse de la page, `http://127.0.0.1:8730`, et l'ouvre dans votre navigateur. Tapez l'adresse de la page à auditer, puis « Auditer » : l'audit prend de quelques secondes à une minute. La page montre ensuite les hôtes audités, un tableau des critères jugés avec leur état, puis le rapport. En dessous, « Audits précédents » liste les audits du dossier de résultats ; un clic en rouvre un.
+
+Tout reste sur votre machine : la page n'est servie que sur `127.0.0.1`, et le serveur ne répond qu'à elle. Les résultats s'écrivent au même endroit qu'avec `auditer` (voir « Où vont les résultats »), les déclarations se lisent dans le fichier `ecoconception.yaml` du dossier où vous lancez la commande, comme avec `--url`, et la raison d'une étape qui échoue s'affiche dans le terminal. Ctrl-C arrête la commande.
+
+Les options : `--port <port>` choisit le port (8730 par défaut, 0 en prend un libre ; un port déjà pris est refusé), `--sortie <dossier>` le dossier des résultats, et `--sans-ouvrir` laisse le navigateur fermé, sur une machine distante par exemple : l'adresse reste affichée.
 
 ## Une visite plus longue
 
