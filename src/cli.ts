@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { audit } from "./audit.ts";
 import { isRealDate, REAL_DATE_HINT } from "./evidence/records.ts";
 import { stateLabel } from "./report/markdown.ts";
-import { type ReplayResult, replay } from "./replay.ts";
+import { type ReplayResult, replay, toolVersion } from "./replay.ts";
 
 const REJOUER = "rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]";
 // .mts first: Node loads it as a module in every project, .ts only where package.json says "type": "module".
@@ -13,7 +13,8 @@ const COMMANDS = new Map<string, { usage: string; run(args: string[]): void | Pr
   ["auditer", { usage: "auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", run: auditer }],
   ["rejouer", { usage: REJOUER, run: rejouer }],
 ]);
-const USAGE = [...COMMANDS.values()].map(({ usage }) => `rgesn-audit ${usage}`).join(" | ");
+const USAGES = [...COMMANDS.values()].map(({ usage }) => `rgesn-audit ${usage}`);
+const USAGE = USAGES.join(" | ");
 
 // The paths come after the criteria, the two files last.
 function print({ evaluation, fichiers, avertissements }: ReplayResult, ...paths: string[]): void {
@@ -52,6 +53,14 @@ async function auditer(args: string[]): Promise<void> {
 export async function main(argv: string[]): Promise<number> {
   try {
     const [name, ...args] = argv;
+    if (name === "--help" || name === "-h") {
+      for (const usage of USAGES) console.log(usage);
+      return 0;
+    }
+    if (name === "--version") {
+      console.log(toolVersion());
+      return 0;
+    }
     const command = name === undefined ? undefined : COMMANDS.get(name);
     if (command === undefined) throw new Error(name === undefined ? `no command: ${USAGE}` : `unknown command ${JSON.stringify(name)}: ${USAGE}`);
     await command.run(args);

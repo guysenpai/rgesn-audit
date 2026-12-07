@@ -122,6 +122,12 @@ test("no command, an unknown command and an unknown option or argument print one
     assert.ok(err[0]!.includes("--url <adresse>"), err[0]); // the usage of auditer shows the option
   }
 });
+test("--help and -h print the usage of both commands on the output; --version prints the version of the package; all return 0", async () => {
+  const usage = ["rgesn-audit auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", "rgesn-audit rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]"];
+  for (const flag of ["--help", "-h"]) assert.deepEqual(await run([flag]), { code: 0, out: usage, err: [] }, flag);
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.deepEqual(await run(["--version"]), { code: 0, out: [version], err: [] });
+});
 
 describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
   let witness: Awaited<ReturnType<typeof startWitness>>;
