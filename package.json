@@ -21,7 +21,7 @@
     "docs/rgesn-mapping.json"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepare": "npm run build",
     "rgesn-audit": "node src/rgesn-audit.ts",
     "witness": "node witness/start.ts",

@@ -2,7 +2,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,17 @@ function npm(args: string[]): string {
   return done.stdout;
 }
 
-before(() => { npm(["run", "build"]); }, { timeout: 2 * CHILD_MS });
+// A file an earlier build left (its source since removed or renamed) would ship with the package.
+const STALE = "dist/left-by-an-earlier-build.js";
+before(() => {
+  mkdirSync("dist", { recursive: true });
+  writeFileSync(STALE, "");
+  npm(["run", "build"]);
+}, { timeout: 2 * CHILD_MS });
+
+test("the build starts from an empty dist", () => {
+  assert.ok(!existsSync(STALE));
+});
 
 test("the compiled command replays a set from any folder, its data and its version found, and prints what the sources print", { timeout: 3 * CHILD_MS }, () => {
   assert.ok(readFileSync("dist/rgesn-audit.js", "utf8").startsWith("#!/usr/bin/env node\n"));
