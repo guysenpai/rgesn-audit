@@ -147,6 +147,11 @@ export async function loadConfig(path: string): Promise<{ config: AuditConfig; y
 
 /** The audit of the single page at `url`, without a configuration file: `yaml` is the text of the default declarations file of the current directory, null when it does not exist. */
 export function pageAudit(url: string): { config: AuditConfig; yaml: string | null } {
-  const config = defineAudit({ url, parcours: [{ id: "visite", critique: true, etapes: [{ id: "page", run: async (page) => { await page.goto(url); } }] }] });
+  // An error page, or no answer, is not the page asked for: the step fails, as when the site does not answer.
+  const run = async (page: Page) => {
+    const status = (await page.goto(url))?.status();
+    if (status === undefined || status >= 400) throw new Error(`the page answered ${status ?? "nothing"}`);
+  };
+  const config = defineAudit({ url, parcours: [{ id: "visite", critique: true, etapes: [{ id: "page", run }] }] });
   return { config, yaml: readIfPresent(resolve(DEFAULT_DECLARATIONS), false) };
 }

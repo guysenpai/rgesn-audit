@@ -155,6 +155,17 @@ describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 
     assert.ok(out.includes("1.3  conforme (déclaration)"), out.join("\n"));
     assert.ok(declared(join(directory, out[4]!)) > 0);
   });
+  test("a page that answers with an error status fails its step: the audit did not take place, as for a site that does not answer", async () => {
+    const directory = temporary();
+    const { code, out, err } = await runIn(directory, ["auditer", "--url", `${witness.url}/inconnu`]);
+    assert.equal(code, 1);
+    assert.ok(err.includes("step visite/page (chromium-froid, iteration 1) failed: the page answered 404"), err.join("\n"));
+    assert.equal(err.at(-1), "no critical step could be measured: the audit did not take place");
+    // 1.3 has nothing to measure: without a declaration it stays non évalué.
+    assert.deepEqual(out.slice(0, 4), ["1.3  non évalué", "3.3  erreur de collecte", "6.2  erreur de collecte", "6.3  erreur de collecte"]);
+    const { releves } = readSet(join(directory, out[4]!)).jeu;
+    assert.deepEqual([...new Set(releves.filter((releve) => releve.collecteur === "reseau").map((releve) => releve.statut))], ["echec"]);
+  });
 });
 test("--url with --config is refused in one line that names both, and nothing is written", async () => {
   const { config, sortie } = project("http://127.0.0.1:1");
