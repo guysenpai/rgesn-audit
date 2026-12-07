@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright";
 import { isPlainObject } from "../evidence/canonical.ts";
@@ -125,13 +125,19 @@ function readIfPresent(file: string, field: boolean): string | null {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+// Node reads a .ts or .js file as CommonJS unless package.json says "type": "module": its `import` or `export` then fails to parse.
+const readAsCommonJs = (error: unknown) => error instanceof SyntaxError && /^(Cannot use import statement outside a module|Unexpected token 'export')$/.test(error.message);
+
 /** Imports the default export of a config file. `yaml` is the text of the declarations file, null when the default file does not exist. */
 export async function loadConfig(path: string): Promise<{ config: AuditConfig; yaml: string | null }> {
   const file = resolve(path);
   // Checked first: a module the file itself imports may be missing too, which is an error of the file.
   if (!existsSync(file)) throw new Error(`no configuration file at ${path}`);
   // Whatever importing it raises (a syntax error, an error of its own code, defineAudit on a wrong description) says which file.
-  const imported = await import(pathToFileURL(file).href).catch((error: unknown) => { throw new Error(`${path}: ${messageOf(error)}`, { cause: error }); });
+  const imported = await import(pathToFileURL(file).href).catch((error: unknown) => {
+    const hint = readAsCommonJs(error) ? `: rename it ${basename(path).replace(/\.[cm]?([jt])s$/, ".m$1s")}, or put "type": "module" in the package.json of the project` : "";
+    throw new Error(`${path}: ${messageOf(error)}${hint}`, { cause: error });
+  });
   if (!("default" in imported)) throw new Error(`no default export in ${path}`);
   let config: AuditConfig;
   try {

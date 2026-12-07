@@ -202,6 +202,14 @@ describe("without --url or --config, the configuration file of the current direc
     assert.deepEqual(await auditerIn({ "package.json": '{ "type": "module" }\n', "rgesn-audit.config.ts": REFUSED }),
       { code: 1, out: [], err: [`rgesn-audit.config.ts: ${URL_REFUSED}`] });
   });
+  test("rgesn-audit.config.ts read as CommonJS: the line says what to do", async () => {
+    const hint = 'rename it rgesn-audit.config.mts, or put "type": "module" in the package.json of the project';
+    const cases: [string, string][] = [[REFUSED, "Unexpected token 'export'"], [`import { defineAudit } from "rgesn-audit";\n${REFUSED}`, "Cannot use import statement outside a module"]];
+    for (const [text, message] of cases) {
+      const { code, out, err } = await auditerIn({ "rgesn-audit.config.ts": text }); // Node's own warning comes first
+      assert.deepEqual([code, out, err.at(-1)], [1, [], `rgesn-audit.config.ts: ${message}: ${hint}`], message);
+    }
+  });
   test("both are refused in one line that names both", async () => {
     assert.deepEqual(await auditerIn({ "rgesn-audit.config.mts": REFUSED, "rgesn-audit.config.ts": REFUSED }),
       { code: 1, out: [], err: ["rgesn-audit.config.mts and rgesn-audit.config.ts are both in the current directory: keep one, or name the one to read with --config"] });
