@@ -1,0 +1,148 @@
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { startWitness } from "../../witness/server.ts";
+import { loadReferential } from "../referential/load.ts";
+import { SKIP_BROWSER } from "../testing/browser.ts";
+import { startWeb } from "./server.ts";
+
+const directories: string[] = [];
+after(() => { for (const directory of directories) rmSync(directory, { recursive: true, force: true }); });
+const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-")); directories.push(directory); return directory; };
+
+type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
+/** A request with whatever headers a test gives, Host included, which fetch would not send. */
+function send(base: string, path: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(new URL(path, base), { method: options.method ?? "GET", headers: options.headers }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => { body += chunk; });
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }));
+    });
+    request.on("error", reject);
+    request.end(options.body);
+  });
+}
+const post = (base: string, body: unknown) => send(base, "/audits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+const SECURITY = { "content-security-policy": "default-src 'self'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
+function assertSafeHeaders({ headers }: Answer, what: string): void {
+  for (const [name, value] of Object.entries(SECURITY)) assert.equal(headers[name], value, `${what}: ${name}`);
+  assert.deepEqual(Object.keys(headers).filter((name) => name.startsWith("access-control-")), [], what);
+}
+
+describe("the server, without a browser", () => {
+  const sortie = join(temporary(), ".rgesn-audit");
+  let web: Awaited<ReturnType<typeof startWeb>>;
+  before(async () => { web = await startWeb({ sortie, port: 0 }); });
+  after(() => web.close());
+
+  test("it listens on 127.0.0.1 and serves the page, its style and its script, with the security headers", async () => {
+    assert.match(web.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const page = await send(web.url, "/");
+    assert.deepEqual([page.status, page.headers["content-type"]], [200, "text/html; charset=utf-8"]);
+    assert.match(page.body, /<label for="adresse">Adresse de la page<\/label>/);
+    assert.match(page.body, /<form [^>]*>[^]*<input id="adresse"[^]*<button type="submit">Auditer<\/button>[^]*<\/form>/);
+    assertSafeHeaders(page, "/");
+    for (const [path, type] of [["/app.css", "text/css; charset=utf-8"], ["/app.js", "text/javascript; charset=utf-8"]]) {
+      const asset = await send(web.url, path!);
+      assert.deepEqual([asset.status, asset.headers["content-type"]], [200, type], path);
+      assertSafeHeaders(asset, path!);
+    }
+    // No other asset, and nothing from another origin.
+    assert.equal((await send(web.url, "/favicon.ico")).status, 404);
+    assert.deepEqual([...page.body.matchAll(/(?:src|href)="([^"]*)"/g)].map(([, link]) => link), ["/app.css", "/app.js"]);
+  });
+
+  test("the address the page is opened at: 127.0.0.1 or localhost with the port, and nothing else", async () => {
+    const port = new URL(web.url).port;
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) assert.equal((await send(web.url, "/", { headers: { host } })).status, 200, host);
+    for (const host of ["evil.test", `evil.test:${port}`, "127.0.0.1", `127.0.0.1:${Number(port) + 1}`, `localhost.evil.test:${port}`]) {
+      const answer = await send(web.url, "/", { headers: { host } });
+      assert.equal(answer.status, 403, host);
+      assertSafeHeaders(answer, host);
+    }
+  });
+
+  test("a request from another origin, a POST that is not JSON, an oversized body, a bad address and an id that is not one are refused, and nothing is written", async () => {
+    const cases: [string, Promise<Answer>, number][] = [
+      ["foreign origin", send(web.url, "/audits", { headers: { origin: "http://evil.test" } }), 403],
+      ["foreign origin on POST", send(web.url, "/audits", { method: "POST", headers: { origin: "http://evil.test", "content-type": "application/json" }, body: '{"url":"http://127.0.0.1:1"}' }), 403],
+      ["origin null", send(web.url, "/audits", { headers: { origin: "null" } }), 403],
+      ["preflight", send(web.url, "/audits", { method: "OPTIONS", headers: { origin: "http://evil.test", "access-control-request-method": "POST" } }), 403],
+      ["text/plain", send(web.url, "/audits", { method: "POST", headers: { "content-type": "text/plain" }, body: '{"url":"http://127.0.0.1:1"}' }), 415],
+      ["form", send(web.url, "/audits", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "url=http://127.0.0.1:1" }), 415],
+      ["oversized", post(web.url, { url: `http://127.0.0.1:1/${"a".repeat(10_000)}` }), 413],
+      ["not JSON", send(web.url, "/audits", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }), 400],
+      ["no url", post(web.url, {}), 400],
+      ["relative address", post(web.url, { url: "/accueil" }), 400],
+      ["ftp", post(web.url, { url: "ftp://127.0.0.1/" }), 400],
+      ["javascript", post(web.url, { url: "javascript:alert(1)" }), 400],
+      ["short id", send(web.url, `/audits/${"a".repeat(63)}`), 404],
+      ["path", send(web.url, `/audits/..%2F..%2F${"a".repeat(58)}`), 404],
+      ["unknown id", send(web.url, `/audits/${"a".repeat(64)}`), 404],
+    ];
+    for (const [what, answer, status] of cases) {
+      const done = await answer;
+      assert.equal(done.status, status, what);
+      assertSafeHeaders(done, what);
+      assert.match(JSON.parse(done.body).erreur, /^[A-ZÀ-Ü].* [a-zà-ü]+.*\.$/, what); // a French sentence
+    }
+    assert.match(JSON.parse((await post(web.url, { url: "/accueil" })).body).erreur, /adresse/);
+    assert.ok(!existsSync(sortie));
+  });
+
+  test("with nothing audited yet, the list of audits is empty", async () => {
+    const list = await send(web.url, "/audits");
+    assert.deepEqual([list.status, list.headers["content-type"], JSON.parse(list.body)], [200, "application/json; charset=utf-8", []]);
+    assert.ok(!existsSync(sortie));
+  });
+});
+
+const IDS = ["1.3", "3.3", "6.2", "6.3"];
+const STATES = ["non évalué", "non conforme (mesure)", "non évalué", "conforme (mesure)"];
+const TITLES = IDS.map((id) => loadReferential().criteres.find((criterion) => criterion.id === id)!.intitule);
+
+describe("the server, with the browser, against the witness", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
+  const sortie = join(temporary(), ".rgesn-audit");
+  let witness: Awaited<ReturnType<typeof startWitness>>;
+  let web: Awaited<ReturnType<typeof startWeb>>;
+  before(async () => { witness = await startWitness(); web = await startWeb({ sortie, port: 0 }); });
+  after(async () => { await web.close(); await witness.close(); });
+
+  test("an audit on request, one at a time; then listed, most recent first, and read back by its id; a page that answers 404 did not take place", async (t) => {
+    const first = post(web.url, { url: witness.url });
+    // The set's directory appears once the audit runs: a second request then finds it busy.
+    while (!existsSync(join(sortie, "jeux"))) await sleep(20);
+    const second = await post(web.url, { url: witness.url });
+    assert.equal(second.status, 409);
+    assert.match(JSON.parse(second.body).erreur, /^Un audit est déjà en cours/);
+
+    const answer = await first;
+    assert.deepEqual([answer.status, answer.headers["content-type"]], [200, "application/json; charset=utf-8"]);
+    assertSafeHeaders(answer, "POST /audits");
+    const done = JSON.parse(answer.body);
+    assert.deepEqual(Object.keys(done), ["id", "date", "hotes", "a_eu_lieu", "criteres", "html"]);
+    assert.match(done.id, /^[0-9a-f]{64}$/);
+    assert.match(done.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual([done.hotes, done.a_eu_lieu], [["127.0.0.1"], true]);
+    assert.deepEqual(done.criteres, IDS.map((id, index) => ({ id, titre: TITLES[index], etat: STATES[index] })));
+    for (const section of ["<h2>rgesn-audit — rapport d&#39;audit</h2>", "<h3>Mesures</h3>", "<h3>Indicateurs</h3>", "<h3>Critères</h3>", "<h4>6.3 — "]) assert.ok(done.html.includes(section), section);
+
+    const error = t.mock.method(console, "error", () => {}); // the step that fails says why on the console, as auditer does
+    const missing = JSON.parse((await post(web.url, { url: `${witness.url}/inconnu` })).body);
+    assert.equal(missing.a_eu_lieu, false);
+    assert.ok(error.mock.calls.some((call) => String(call.arguments[0]).includes("the page answered 404")));
+    error.mock.restore();
+
+    const list = JSON.parse((await send(web.url, "/audits")).body);
+    assert.deepEqual(list.map((entry: { id: string }) => entry.id), [missing.id, done.id]);
+    assert.deepEqual(list[1], { id: done.id, date: done.date, hotes: ["127.0.0.1"], a_eu_lieu: true, criteres: done.criteres });
+    assert.deepEqual(JSON.parse((await send(web.url, `/audits/${done.id}`)).body), done);
+  });
+});
