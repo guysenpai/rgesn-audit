@@ -6,7 +6,23 @@
   "engines": {
     "node": ">=24"
   },
+  "bin": {
+    "rgesn-audit": "dist/rgesn-audit.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docs/rgesn/rgesn-2024.json",
+    "docs/rgesn-mapping.json"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
     "rgesn-audit": "node src/rgesn-audit.ts",
     "witness": "node witness/start.ts",
     "test": "node --test",
