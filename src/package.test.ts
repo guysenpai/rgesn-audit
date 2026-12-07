@@ -59,3 +59,9 @@ test("the compiled entry exports defineAudit, as src/index.ts does, and nothing 
   assert.deepEqual(Object.keys(compiled), ["defineAudit"]);
   assert.deepEqual(Object.keys(source), ["defineAudit"]);
 });
+
+test("packing builds the package through prepare: with no dist at all, the command is packed", { timeout: 2 * CHILD_MS }, () => {
+  rmSync("dist", { recursive: true, force: true });
+  const [{ files }] = JSON.parse(npm(["pack", "--dry-run", "--json"])) as [{ files: { path: string }[] }];
+  assert.ok(files.some(({ path }) => path === "dist/rgesn-audit.js"));
+});
