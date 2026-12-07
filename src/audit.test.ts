@@ -166,12 +166,34 @@ test("--url with a relative address or another scheme is refused in one line, wi
     assert.ok(!existsSync(sortie), url); // the set is opened only once the browser is found
   }
 });
-test("with neither --url nor --config and no rgesn-audit.config.ts in the current directory, the line names the file and --url", async () => {
-  const directory = temporary();
-  const { code, out, err } = await runIn(directory, ["auditer"]);
-  assert.deepEqual([code, out, err.length], [1, [], 1]);
-  assert.match(err[0]!, /rgesn-audit\.config\.ts.*--url <adresse>/);
-  assert.ok(!existsSync(join(directory, ".rgesn-audit")));
+describe("without --url or --config, the configuration file of the current directory", () => {
+  // A description whose url is refused: the line names the file that was read, and no browser is needed.
+  const REFUSED = 'export default { url: "/accueil" };\n';
+  const URL_REFUSED = "url: expected an absolute http or https URL";
+  /** Runs `auditer` in a directory holding these files, package.json as `npm init -y` writes it unless one is given; nothing may be written. */
+  async function auditerIn(files: Record<string, string>) {
+    const directory = temporary();
+    for (const [name, text] of Object.entries({ "package.json": '{ "type": "commonjs" }\n', ...files })) writeFileSync(join(directory, name), text);
+    const result = await runIn(directory, ["auditer"]);
+    assert.ok(!existsSync(join(directory, ".rgesn-audit")));
+    return result;
+  }
+
+  test("rgesn-audit.config.mts is read, as a module even in a CommonJS project", async () => {
+    assert.deepEqual(await auditerIn({ "rgesn-audit.config.mts": REFUSED }), { code: 1, out: [], err: [`rgesn-audit.config.mts: ${URL_REFUSED}`] });
+  });
+  test("rgesn-audit.config.ts is read when it is the only one", async () => {
+    assert.deepEqual(await auditerIn({ "package.json": '{ "type": "module" }\n', "rgesn-audit.config.ts": REFUSED }),
+      { code: 1, out: [], err: [`rgesn-audit.config.ts: ${URL_REFUSED}`] });
+  });
+  test("both are refused in one line that names both", async () => {
+    assert.deepEqual(await auditerIn({ "rgesn-audit.config.mts": REFUSED, "rgesn-audit.config.ts": REFUSED }),
+      { code: 1, out: [], err: ["rgesn-audit.config.mts and rgesn-audit.config.ts are both in the current directory: keep one, or name the one to read with --config"] });
+  });
+  test("with neither, the line names rgesn-audit.config.mts as the file to write, and --url", async () => {
+    assert.deepEqual(await auditerIn({}),
+      { code: 1, out: [], err: ["no rgesn-audit.config.mts in the current directory: write one, or audit a single page without a file with --url <adresse>"] });
+  });
 });
 test("audit takes a configuration file or an address, never both", () => {
   // @ts-expect-error: the two together cannot be written; npm run typecheck fails if they ever can

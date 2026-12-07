@@ -7,7 +7,8 @@ import { stateLabel } from "./report/markdown.ts";
 import { type ReplayResult, replay } from "./replay.ts";
 
 const REJOUER = "rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]";
-const DEFAULT_CONFIG = "rgesn-audit.config.ts";
+// .mts first: Node loads it as a module in every project, .ts only where package.json says "type": "module".
+const DEFAULT_CONFIGS = ["rgesn-audit.config.mts", "rgesn-audit.config.ts"];
 const COMMANDS = new Map<string, { usage: string; run(args: string[]): void | Promise<void> }>([
   ["auditer", { usage: "auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", run: auditer }],
   ["rejouer", { usage: REJOUER, run: rejouer }],
@@ -29,13 +30,20 @@ function rejouer(args: string[]): void {
   print(replay({ jeu: values.jeu, sortie: values.sortie, date: values.date }));
 }
 
+/** The configuration file of the current directory, when no option names one. */
+function defaultConfig(): string {
+  const [found, ...others] = DEFAULT_CONFIGS.filter((name) => existsSync(name));
+  // Whoever runs the command for the first time learns the file to write, and the way that needs none.
+  if (found === undefined) throw new Error(`no ${DEFAULT_CONFIGS[0]} in the current directory: write one, or audit a single page without a file with --url <adresse>`);
+  if (others.length > 0) throw new Error(`${[found, ...others].join(" and ")} are both in the current directory: keep one, or name the one to read with --config`);
+  return found;
+}
+
 async function auditer(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { config: { type: "string" }, url: { type: "string" }, sortie: { type: "string", default: ".rgesn-audit" } }, allowPositionals: false });
   const { config, url, sortie } = values;
   if (config !== undefined && url !== undefined) throw new Error("--url and --config cannot be given together: --url audits one page without a configuration file");
-  // Only when the user named neither: whoever runs the command for the first time learns the way that needs no file.
-  if (config === undefined && url === undefined && !existsSync(DEFAULT_CONFIG)) throw new Error(`no ${DEFAULT_CONFIG} in the current directory: --url <adresse> audits a single page without a file`);
-  const result = await audit(url === undefined ? { config: config ?? DEFAULT_CONFIG, sortie } : { url, sortie });
+  const result = await audit(url === undefined ? { config: config ?? defaultConfig(), sortie } : { url, sortie });
   print(result, result.jeu);
   // Written and printed all the same: the set and the report say which steps failed.
   if (!result.tookPlace) throw new Error("no critical step could be measured: the audit did not take place");
