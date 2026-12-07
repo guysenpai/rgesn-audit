@@ -6,24 +6,21 @@ Aujourd'hui, il juge 4 critères sur 78 : 1.3 (un référent écoconception), 3.
 
 ## Installer dans votre projet
 
-Il faut Node 24 ou plus récent, et git. L'outil n'est pas publié sur npm : on fabrique son paquet dans un clone de ce dépôt, placé à côté de votre projet. Lancez ce bloc depuis le dossier qui contient votre projet, ici `mon-projet` :
+Il faut Node 24 ou plus récent, et git. L'outil n'est pas publié sur npm : on fabrique son paquet à partir d'un clone de ce dépôt. Placez-vous dans le dossier qui contient votre projet (ici `mon-projet` ; s'il n'existe pas encore, le bloc le crée), puis lancez :
 
 ```bash
 git clone https://github.com/guysenpai/rgesn-audit.git
-cd rgesn-audit
-npm ci
-rm -f rgesn-audit-*.tgz
-npm pack
-cd ../mon-projet
-npm install ../rgesn-audit/rgesn-audit-*.tgz
+(cd rgesn-audit && npm ci)
+mkdir -p mon-projet && cd mon-projet
+npm install "$(npm pack ../rgesn-audit | tail -n 1)"
 npx playwright install chromium
 ```
 
-Pas encore de projet ? Créez d'abord un projet vide au même endroit : `mkdir mon-projet && (cd mon-projet && npm init -y)`.
-
-- `npm ci` installe ce dont le clone a besoin et compile l'outil. `rm -f` retire les archives d'une version précédente, puis `npm pack` fabrique celle de la version du clone, `rgesn-audit-<version>.tgz`.
-- `npm install` installe cette archive dans votre projet, avec ce dont l'outil a besoin : Playwright, qui pilote le navigateur, et yaml. Il écrit dans le `package.json` de votre projet une ligne comme `"rgesn-audit": "file:../rgesn-audit/rgesn-audit-0.1.0.tgz"` : un coéquipier qui lance `npm install` dans ce projet a besoin de la même archive, au même endroit.
+- La deuxième ligne installe ce dont le clone a besoin.
+- La quatrième fabrique l'archive de l'outil dans votre projet (`rgesn-audit-<version>.tgz`), puis l'installe avec ce dont il a besoin : Playwright, qui pilote le navigateur, et une bibliothèque qui lit le fichier de vos déclarations. Elle écrit dans le `package.json` de votre projet la ligne `"rgesn-audit": "file:rgesn-audit-<version>.tgz"` : gardez l'archive avec le projet, un coéquipier en a besoin pour son propre `npm install`.
 - `npx playwright install chromium` télécharge Chromium ; s'il est déjà là, elle ne fait rien. Sous Linux, ajoutez `--with-deps` : Chromium a besoin de bibliothèques du système, et cette option les installe avec lui.
+
+Pour passer à une version plus récente de l'outil : `git pull` dans le clone, `npm ci`, puis relancez la quatrième ligne dans votre projet.
 
 Lancez ensuite les commandes `npx rgesn-audit …` dans votre projet, là où l'outil est installé : ailleurs, `npx` irait chercher un paquet de ce nom sur le registre npm. `npx rgesn-audit --help` rappelle les options des deux commandes.
 
