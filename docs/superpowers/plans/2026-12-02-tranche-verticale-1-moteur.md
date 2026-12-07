@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal :** à partir d'un jeu de preuves stocké, produire l'évaluation et le rapport des critères 6.3, 3.3, 6.2 et 1.3, sans navigateur, avec la commande `constat rejouer`.
+**Goal :** à partir d'un jeu de preuves stocké, produire l'évaluation et le rapport des critères 6.3, 3.3, 6.2 et 1.3, sans navigateur, avec la commande `rgesn-audit rejouer`.
 
 **Architecture :**
 - `src/evidence/` porte le modèle d'ADR-001 : forme canonique, identifiants, masquage, noyau d'écriture, lecture d'un jeu.
@@ -30,17 +30,17 @@ Les ADR laissent ces points aux sujets 3 à 8, qui « s'écrivent à partir de c
 | T7 | Un check est appelé une fois par cellule et par itération. Il renvoie un seul résultat pour la cellule ; les ressources fautives sont nommées dans les motifs. | Un constat de périmètre ressource ne couvrirait pas la cellule (ADR-001 D4, étape 2). |
 | T8 | Aucun nombre à virgule dans un enregistrement haché. Les indicateurs sont des fractions `{ numerateur, denominateur }`. Le score se compte en quarts de point : 6, 5 ou 4 par critère, 401 au total. La médiane est la médiane basse. | ADR-001 D2 : entiers uniquement, pour qu'un tiers recalcule les hash. |
 | T9 | `ecoconception.yaml`, `version: 1`, a deux listes : `reponses` et `confirmations`. Pas d'entrée `na` autonome : le cas d d'ADR-001 D4 n'est pas implémenté. | Aucun des quatre critères n'en a besoin sur l'application témoin. |
-| T10 | Deux lectures de Constat sont inscrites dans le mapping comme seuils `interprete`, sans valeur chiffrée : les contenus jugés par 6.2 et les types MIME jugés par 6.3. | ADR-002 D5 : un réglage de Constat ne doit pas passer pour une exigence du RGESN. |
+| T10 | Deux lectures de rgesn-audit sont inscrites dans le mapping comme seuils `interprete`, sans valeur chiffrée : les contenus jugés par 6.2 et les types MIME jugés par 6.3. | ADR-002 D5 : un réglage de rgesn-audit ne doit pas passer pour une exigence du RGESN. |
 | T11 | Le rapport est un fichier Markdown. | Il se lit dans un terminal et dans un résumé de job CI. Sa forme définitive relève du sujet 7. |
 | T12 | Un seul contexte par jeu. Le moteur refuse un jeu qui en a plusieurs. | La fusion de jobs parallèles relève du sujet 8. |
-| T13 | Le dossier d'un jeu porte les 64 caractères hexadécimaux de son identifiant, sans le préfixe `sha256:`. Les rapports vont dans `.constat/rapports/`. | Le caractère `:` est mal accepté dans un nom de dossier. |
+| T13 | Le dossier d'un jeu porte les 64 caractères hexadécimaux de son identifiant, sans le préfixe `sha256:`. Les rapports vont dans `.rgesn-audit/rapports/`. | Le caractère `:` est mal accepté dans un nom de dossier. |
 | T14 | Une déclaration est valide jusqu'au jour de `expire_le` inclus. | ADR-000 D6 ne précise pas la borne. |
 | T15 | Une exigence de maille `service` qui cite un check est refusée par le moteur. | Aucun check de la tranche n'est dans ce cas. |
 
 ## Hors de ce plan
 
 - Le navigateur, l'application témoin, la commande `auditer`, le jeu de référence versionné et la CI avec Chromium : partie 2.
-- Entrées `na` du yaml, durée maximale de validité, commande `constat confirmer` (sujet 6).
+- Entrées `na` du yaml, durée maximale de validité, commande `rgesn-audit confirmer` (sujet 6).
 - Agrégats autres que requêtes et octets ; nœuds DOM, temps CPU, JavaScript inutilisé (sujet 3).
 - Gabarits de route et paramètres laissés en clair, nombre et taille des cookies (sujet 3).
 - JSON Schema publiés, commandes `fusionner`, `exporter`, `migrer` (sujet 8).
@@ -115,7 +115,7 @@ Les ADR laissent ces points aux sujets 3 à 8, qui « s'écrivent à partir de c
     ],
     "nature": "mesure", "profils": ["chromium-chaud"], "maille": "etape", "publication": false,
     "seuils": [
-      { "nom": "contenus-juges", "nature": "interprete", "justification": "La fiche demande un cache « quand la solution est pertinente », sans dire pour quels contenus. Constat juge les feuilles de style, les scripts, les images et les polices servis par un hôte sous contrôle du service : lors d'un nouvel accès, ils doivent venir du cache du navigateur, au besoin après revalidation. Les documents HTML et les réponses d'API ne sont pas jugés." }
+      { "nom": "contenus-juges", "nature": "interprete", "justification": "La fiche demande un cache « quand la solution est pertinente », sans dire pour quels contenus. rgesn-audit juge les feuilles de style, les scripts, les images et les polices servis par un hôte sous contrôle du service : lors d'un nouvel accès, ils doivent venir du cache du navigateur, au besoin après revalidation. Les documents HTML et les réponses d'API ne sont pas jugés." }
     ],
     "checks": []
   },
@@ -134,12 +134,12 @@ Les ADR laissent ces points aux sujets 3 à 8, qui « s'écrivent à partir de c
 
 ```json
 [
-  { "nom": "fichiers-texte", "nature": "interprete", "justification": "La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. Constat juge toute réponse textuelle servie par un hôte sous contrôle du service : types MIME text/*, JavaScript, JSON, XML et SVG. Une réponse sans corps, ou lue dans le cache, n'est pas jugée." }
+  { "nom": "fichiers-texte", "nature": "interprete", "justification": "La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. rgesn-audit juge toute réponse textuelle servie par un hôte sous contrôle du service : types MIME text/*, JavaScript, JSON, XML et SVG. Une réponse sans corps, ou lue dans le cache, n'est pas jugée." }
 ]
 ```
 
   - Les listes `checks` restent vides : les Tasks 10 et 11 les remplissent en même temps que le registre (règle 13).
-- [ ] **Étape 2 : socle.** Dans `package.json` : `"version": "0.1.0"` et le script `"constat": "node src/cli.ts"`. Dans `.gitignore` : la ligne `.constat/`.
+- [ ] **Étape 2 : socle.** Dans `package.json` : `"version": "0.1.0"` et le script `"rgesn-audit": "node src/cli.ts"`. Dans `.gitignore` : la ligne `.rgesn-audit/`.
 - [ ] **Étape 3 : vérifier.** `npm run verify:referential`. Attendu : `rule 9: ok` à `rule 13: ok`, et `a_decouper: 74 criteria`. Puis `npm test` et `npm run typecheck`. Attendu : PASS.
 - [ ] **Étape 4 : commit**
 
@@ -455,7 +455,7 @@ git commit -m "feat(evidence): records and the five evidence types of the slice"
   ```
 
 **Règles (ADR-001 D8 et D9).**
-- `options.directory` est la racine `.constat`. Le noyau écrit dans `<directory>/jeux/.en-cours-<8 hex>/`. `close()` renomme ce dossier en `<directory>/jeux/<64 hex de l'identifiant du jeu>/` et rend ce chemin.
+- `options.directory` est la racine `.rgesn-audit`. Le noyau écrit dans `<directory>/jeux/.en-cours-<8 hex>/`. `close()` renomme ce dossier en `<directory>/jeux/<64 hex de l'identifiant du jeu>/` et rend ce chemin.
 - Fichiers : `plan.json`, `contextes.jsonl`, `releves.jsonl`, `preuves.jsonl`, `preuves.interne.jsonl` (vide dans la tranche), `index.json`. Chaque enregistrement est sa forme canonique sur une ligne.
 - `index.json` vaut `{ schema, plan, contextes: [ids], racines: { releves, preuves, preuves_internes } }`. L'identifiant du jeu est `hashOf(index)`.
 - `emit` : `prepare`, puis l'enveloppe (`schema`, `type`, `provenance`, `contexte`, `coord`, `perimetre`, `methode` et `diffusion` du type, `observe_le` = `now().toISOString()`, `validite`, `charge`), puis `contentId`, puis l'ajout au fichier. Une preuve déjà écrite (même identifiant) n'est pas réécrite.
@@ -486,7 +486,7 @@ const requete = (url: string, seq = 1) => ({ type: "reseau.requete", perimetre: 
   charge: { methode: "GET", url, type_ressource: "Script", statut: 200, protocole: "h2", type_mime: "text/javascript", encodage: "gzip", origine: "reseau",
     octets_transferes: 100, octets_decodes: 300, entetes: { "Cache-Control": "max-age=60", Authorization: "Bearer x" } } });
 function write(options: { canaries?: string[]; urls?: string[]; tokenKey?: Buffer } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const set = openSet({ directory, canaries: options.canaries, now: () => new Date("2026-12-02T10:00:00.000Z"), tokenKey: options.tokenKey ?? Buffer.alloc(32, 1) });
   set.writePlan({ profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 1,
     parcours: [{ id: "p", critique: true, etapes: [{ id: "a", definition: "sha256:" + "0".repeat(64) }] }] });
@@ -537,7 +537,7 @@ test("a set that was never closed is refused", () => {
   assert.throws(() => readSet(working), /set not closed/);
 });
 test("a canary too short to be searched is refused; an aborted set leaves nothing", () => {
-  assert.throws(() => openSet({ directory: mkdtempSync(join(tmpdir(), "constat-")), canaries: ["4821300977", "4821300"] }), /canary 1 is shorter than 8 characters/);
+  assert.throws(() => openSet({ directory: mkdtempSync(join(tmpdir(), "rgesn-audit-")), canaries: ["4821300977", "4821300"] }), /canary 1 is shorter than 8 characters/);
   const { directory, set } = write();
   set.abort();
   assert.deepEqual(readdirSync(join(directory, "jeux")), []);
@@ -1333,7 +1333,7 @@ git commit -m "feat(checks): https@1, tls-1-3@1 and ipv6@1 for 3.3"
 **Forme du rapport.** Dans l'ordre :
 
 ````markdown
-# Constat — rapport d'audit
+# rgesn-audit — rapport d'audit
 
 - Jeu de preuves : `sha256:…`
 - Évaluation : `sha256:…`
@@ -1365,7 +1365,7 @@ Nœuds DOM, temps CPU et JavaScript inutilisé : pas encore mesurés.
 - Parcours `p`, étape `a`, profil `chromium-froid` : texte non compressé
   - `GET https://app.test/r0`
 - Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue.
-- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. …
+- Lecture de rgesn-audit : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. …
 
 **Remédiation.** Activer la compression (Brotli ou GZIP) pour ces réponses textuelles.
 
@@ -1388,8 +1388,8 @@ Mise en œuvre, fiche 6.3 :
   3. une puce par contradiction :
      - `inter_provenance` : « Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue. » La source se nomme « la mesure », « la configuration » ou « une réponse déclarée » ; le constat écarté est cité en premier ;
      - `instabilite` : « Instabilité : les itérations de cette étape ne donnent pas le même résultat. Le résultat non conforme est retenu. » ;
-     - `proposition_contredite` : « La confirmation contredit la proposition de Constat. » ;
-  4. quand l'exigence a un verdict ou un verdict proposé, une puce « Lecture de Constat : » suivie de la justification, pour chacun de ses seuils `interprete` (ADR-002, Conséquences, sujet 7).
+     - `proposition_contredite` : « La confirmation contredit la proposition de rgesn-audit. » ;
+  4. quand l'exigence a un verdict ou un verdict proposé, une puce « Lecture de rgesn-audit : » suivie de la justification, pour chacun de ses seuils `interprete` (ADR-002, Conséquences, sujet 7).
 - Une exigence qui a un texte à publier l'affiche : « À publier dans la déclaration : … ». Ce texte est le champ `charge.publication` de la preuve citée par le constat de déclaration retenu ; le rapport la retrouve dans le jeu par son identifiant.
 - Une exigence `a_confirmer` affiche l'entrée à coller dans `ecoconception.yaml`, dans un bloc de code `yaml` :
 
@@ -1451,7 +1451,7 @@ function report() {
 
 test("the header names the set, the evaluation and the mapping", () => {
   const { evaluation, text } = report();
-  assert.ok(text.startsWith("# Constat — rapport d'audit\n"));
+  assert.ok(text.startsWith("# rgesn-audit — rapport d'audit\n"));
   for (const line of [`- Jeu de preuves : \`${evaluation.entrees.jeu}\``, `- Évaluation : \`${evaluation.id}\``, "- Référentiel : rgesn@2024, découpage 2", "- Date d'évaluation : 2026-12-02"]) assert.ok(text.includes(line), line);
 });
 test("physical measures come first, then the three indicators", () => {
@@ -1469,7 +1469,7 @@ test("a non-conformity shows its citation, its resources, the contradiction, the
     "> Le critère est validé si les requêtes du service numérique utilisent un mécanisme de compression des données au niveau du frontend.",
     "- Parcours `p`, étape `a`, profil `chromium-froid` : texte non compressé", "  - `GET https://app.test/r0`",
     "- Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue.",
-    "- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée.",
+    "- Lecture de rgesn-audit : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée.",
     "**Remédiation.** Activer la compression (Brotli ou GZIP) pour ces réponses textuelles.", "Mise en œuvre, fiche 6.3 :",
     "> Ne pas confondre avec le critère 5.2 sur la compression des images (qui n’aborde pas la compression lors du transfert)."]) assert.ok(section.includes(line), line);
 });
@@ -1522,7 +1522,7 @@ git commit -m "feat(report): Markdown report of an evaluation"
 
 **Règles.**
 - `replay` lit le jeu, évalue avec `CHECKS`, le référentiel et le mapping versionnés, et la version de `package.json` comme `outil`. Il écrit `<sortie>/evaluations/<64 hex>.json` (forme canonique) et `<sortie>/rapports/<64 hex>.md`.
-- `constat rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]`, `--sortie` valant `.constat` par défaut. Les arguments se lisent avec `parseArgs` de `node:util`.
+- `rgesn-audit rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]`, `--sortie` valant `.rgesn-audit` par défaut. Les arguments se lisent avec `parseArgs` de `node:util`.
 - La commande affiche les avertissements, une ligne par critère découpé (`6.3  non conforme (mesure)`, avec les libellés du rapport), puis les deux chemins. Elle rend 0. Une erreur (jeu refusé, argument manquant, commande inconnue) s'affiche sur une ligne et rend 1.
 - `src/cli.ts` n'appelle `main` que s'il est le point d'entrée (`import.meta.main`), et sort avec le code rendu : `process.exitCode = await main(process.argv.slice(2))`.
 
@@ -1590,7 +1590,7 @@ const EXPECTED = [
   ["6.3/compression-texte", "evalue", "non_conforme", "mesure"]];
 
 test("from a set written by the kernel to the evaluation and the report", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const result = replay({ jeu: writeSet(sortie).directory, sortie });
   const requirements = result.evaluation.criteres.flatMap((c) => c.exigences).map((e) => [e.exigence, e.etat, e.verdict ?? e.verdict_propose, e.provenance]);
   assert.deepEqual(requirements, EXPECTED);
@@ -1602,25 +1602,25 @@ test("from a set written by the kernel to the evaluation and the report", () => 
   assert.deepEqual(compression.contradictions.map((c) => [c.nature, c.cellule.etape]), [["inter_provenance", "liste"]]);
   const report = readFileSync(result.fichiers.rapport, "utf8");
   for (const line of ["  - `GET http://127.0.0.1:8787/static/liste.js`", "  - `GET http://127.0.0.1:8787/api/salaries/{id}?email={v}`", "  - `GET http://127.0.0.1:8787/static/suivi.js`",
-    "#### 3.3/adequation-protocoles : à confirmer (proposé : conforme)", "- Lecture de Constat : La fiche demande un cache « quand la solution est pertinente »"]) assert.ok(report.includes(line), line);
+    "#### 3.3/adequation-protocoles : à confirmer (proposé : conforme)", "- Lecture de rgesn-audit : La fiche demande un cache « quand la solution est pertinente »"]) assert.ok(report.includes(line), line);
   assert.deepEqual(JSON.parse(readFileSync(result.fichiers.evaluation, "utf8")).id, result.evaluation.id);
 });
 test("no canary anywhere under the output directory", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   replay({ jeu: writeSet(sortie).directory, sortie });
   const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   assert.ok(files.length >= 8);
   for (const file of files) for (const canary of CANARIES) assert.ok(!readFileSync(join(file.parentPath, file.name), "utf8").includes(canary), `${file.name}: ${canary}`);
 });
 test("replaying twice gives the same evaluation; another date gives another one", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const jeu = writeSet(sortie).directory;
   assert.equal(replay({ jeu, sortie }).evaluation.id, replay({ jeu, sortie }).evaluation.id);
   const earlier = replay({ jeu, sortie, date: "2026-06-30" });
   assert.equal(earlier.evaluation.criteres.find((c) => c.id === "3.3")!.exigences[3]!.etat, "evalue");
 });
 test("the command prints one line per criterion and fails cleanly", async () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const jeu = writeSet(sortie).directory;
   const lines: string[] = [];
   const original = console.log;
@@ -1640,10 +1640,10 @@ test("the command prints one line per criterion and fails cleanly", async () => 
 
 - [ ] **Étape 2 : vérifier l'échec.** `npm test`. Attendu : FAIL.
 - [ ] **Étape 3 : implémenter** `replay.ts` puis `cli.ts`.
-- [ ] **Étape 4 : vérifier.** `npm test`, `npm run typecheck`, `npm run verify:referential`. Attendu : PASS. Puis, à la main : `npm run constat -- rejouer --jeu <un dossier de jeu écrit par le test>` affiche les quatre lignes de critère.
+- [ ] **Étape 4 : vérifier.** `npm test`, `npm run typecheck`, `npm run verify:referential`. Attendu : PASS. Puis, à la main : `npm run rgesn-audit -- rejouer --jeu <un dossier de jeu écrit par le test>` affiche les quatre lignes de critère.
 - [ ] **Étape 5 : commit**
 
 ```bash
 git add src/replay.ts src/cli.ts src/replay.test.ts
-git commit -m "feat(cli): constat rejouer, from a stored set to the report"
+git commit -m "feat(cli): rgesn-audit rejouer, from a stored set to the report"
 ```

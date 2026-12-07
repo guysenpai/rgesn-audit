@@ -23,11 +23,11 @@ const WITNESS_YAML = readFileSync("witness/ecoconception.yaml", "utf8").replaceA
 
 /** A config file for the witness at `url`, with its declarations next to it. */
 function project(url: string, yaml = WITNESS_YAML) {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   directories.push(directory);
-  writeFileSync(join(directory, "constat.config.ts"), `import { witnessAudit } from ${JSON.stringify(pathToFileURL(resolve("witness/audit.ts")).href)};\nexport default witnessAudit(${JSON.stringify(url)});\n`);
+  writeFileSync(join(directory, "rgesn-audit.config.ts"), `import { witnessAudit } from ${JSON.stringify(pathToFileURL(resolve("witness/audit.ts")).href)};\nexport default witnessAudit(${JSON.stringify(url)});\n`);
   writeFileSync(join(directory, "ecoconception.yaml"), yaml);
-  return { config: join(directory, "constat.config.ts"), sortie: join(directory, ".constat") };
+  return { config: join(directory, "rgesn-audit.config.ts"), sortie: join(directory, ".rgesn-audit") };
 }
 
 /** Runs the command as the user does, and keeps what it prints on each stream. */
@@ -111,7 +111,7 @@ test("no command, an unknown command and an unknown option or argument print one
     const { code, out, err } = await run(argv);
     assert.deepEqual([code, out, err.length], [1, [], 1], argv.join(" "));
     assert.match(err[0]!, message);
-    assert.ok(!err[0]!.includes("\n") && err[0]!.includes("constat auditer") && err[0]!.includes("constat rejouer"), err[0]);
+    assert.ok(!err[0]!.includes("\n") && err[0]!.includes("rgesn-audit auditer") && err[0]!.includes("rgesn-audit rejouer"), err[0]);
   }
 });
 test("each fault of the declarations is one line of the error, and the command prints them on one line", async () => {
@@ -126,7 +126,7 @@ test("each fault of the declarations is one line of the error, and the command p
 });
 
 describe("the defaults of the command", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
-  test("constat.config.ts and .constat by default; without ecoconception.yaml and with every step failing, the command prints what it has, says the audit did not take place and returns 1", async () => {
+  test("rgesn-audit.config.ts and .rgesn-audit by default; without ecoconception.yaml and with every step failing, the command prints what it has, says the audit did not take place and returns 1", async () => {
     const { config } = project("http://127.0.0.1:1"); // a port the browser refuses: every step fails at once
     rmSync(join(dirname(config), "ecoconception.yaml"));
     const cwd = process.cwd();
@@ -134,9 +134,9 @@ describe("the defaults of the command", { skip: SKIP_BROWSER, timeout: 300_000 }
     try {
       const { code, out, err } = await run(["auditer"]);
       assert.deepEqual([code, err.at(-1)], [1, "no critical step could be measured: the audit did not take place"]);
-      const [jeu, ...others] = readdirSync(join(".constat", "jeux"));
+      const [jeu, ...others] = readdirSync(join(".rgesn-audit", "jeux"));
       assert.deepEqual(others, []);
-      const set = join(".constat", "jeux", jeu!);
+      const set = join(".rgesn-audit", "jeux", jeu!);
       // What rejouer prints, plus the set, just before the two files.
       const replayed = await run(["rejouer", "--jeu", set]);
       assert.deepEqual(out, [...replayed.out.slice(0, -2), set, ...replayed.out.slice(-2)]);

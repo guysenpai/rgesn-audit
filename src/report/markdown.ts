@@ -69,7 +69,7 @@ function oneYearLater(date: string): string {
 function headerBlocks({ id, entrees }: Evaluation, jeu: EvidenceSet): string[] {
   const controlled = jeu.contextes.flatMap(({ configuration }) => configuration.hotes_controles);
   const others = [...new Set(ofType(jeu.preuves, reseauRequete.type).map((evidence) => hostOf(requestOf(evidence).url)))].filter((host) => !controlled.includes(host)).sort(compareText);
-  return ["# Constat — rapport d'audit", [
+  return ["# rgesn-audit — rapport d'audit", [
     `- Jeu de preuves : \`${entrees.jeu}\``, `- Évaluation : \`${id}\``,
     `- Référentiel : ${entrees.rgesn}, découpage ${entrees.mapping_rev}`, `- Date d'évaluation : ${entrees.date_evaluation}`,
     `- Hôtes sous contrôle : ${controlled.map(codeSpan).join(", ")}`,
@@ -177,7 +177,7 @@ function findingLines(finding: Finding, iterations: number): string[] {
 // The discarded finding comes first: "a declared answer says conforme, the measure says non conforme".
 function contradictionLine({ nature, retenu, ecarte }: Contradiction, context: Context): string {
   if (nature === "instabilite") return "- Instabilité : les itérations d'au moins une étape ne donnent pas le même résultat. Le résultat non conforme est retenu.";
-  if (nature === "proposition_contredite") return "- La confirmation contredit la proposition de Constat.";
+  if (nature === "proposition_contredite") return "- La confirmation contredit la proposition de rgesn-audit.";
   const kept = findingOf(retenu, context);
   const dropped = findingOf(ecarte, context);
   const source = SOURCES[kept.provenance];
@@ -203,7 +203,7 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   const shown = result.constats.map((id) => findingOf(id, context))
     .filter(({ issue, force }) => (issue === "non_conforme" && force === "etabli") || (result.etat === "a_confirmer" && force === "propose")).sort(context.order);
   const readings = result.verdict === null && result.verdict_propose === null ? []
-    : requirement.seuils.flatMap(({ nature, justification }) => (nature === "interprete" && justification !== undefined ? [`- Lecture de Constat : ${justification}`] : []));
+    : requirement.seuils.flatMap(({ nature, justification }) => (nature === "interprete" && justification !== undefined ? [`- Lecture de rgesn-audit : ${justification}`] : []));
   // A proposed na has no finding behind it: the reasons of the proposal that no bullet above shows get one of their own.
   const shownMotifs = new Set(shown.flatMap(({ motifs }) => motifs.map((motif) => JSON.stringify(motif))));
   const proposalLines = motifLines("Service", result.motifs_proposition.filter((motif) => !shownMotifs.has(JSON.stringify(motif))));

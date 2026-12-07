@@ -17,7 +17,7 @@ const sorted = (jeu: EvidenceSet) => ({ ...jeu, releves: byId<Releve>(jeu.releve
 function throughKernel(jeu: EvidenceSet) {
   const [context] = jeu.contextes;
   assert.ok(context);
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   made.push(directory);
   const writer = openSet({ directory, now: () => new Date(context.debut), tokenKey: Buffer.alloc(32, 1) });
   const { schema, id, ...plan } = jeu.plan;

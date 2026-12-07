@@ -1,4 +1,4 @@
-// `constat auditer`: reads the description of an audit, checks its declarations, collects the evidence set, then evaluates it as `rejouer` would.
+// `rgesn-audit auditer`: reads the description of an audit, checks its declarations, collects the evidence set, then evaluates it as `rejouer` would.
 import { collect } from "./collect/runner.ts";
 import { parseDeclarations } from "./declaration/yaml.ts";
 import type { EvidenceSet } from "./evidence/records.ts";

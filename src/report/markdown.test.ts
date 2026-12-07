@@ -28,7 +28,7 @@ function report() {
 
 test("the header names the set, the evaluation and the mapping", () => {
   const { evaluation, text } = report();
-  assert.ok(text.startsWith("# Constat — rapport d'audit\n"));
+  assert.ok(text.startsWith("# rgesn-audit — rapport d'audit\n"));
   for (const line of [`- Jeu de preuves : \`${evaluation.entrees.jeu}\``, `- Évaluation : \`${evaluation.id}\``, "- Référentiel : rgesn@2024, découpage 2", "- Date d'évaluation : 2026-12-02"]) assert.ok(text.includes(line), line);
 });
 test("the header says which hosts are under control, then the other hosts the requests went to, sorted and once each", () => {
@@ -57,7 +57,7 @@ test("a non-conformity shows its citation, its resources, the contradiction, the
     "> Le critère est validé si les requêtes du service numérique utilisent un mécanisme de compression des données au niveau du frontend.",
     "- Parcours `p`, étape `a`, profil `chromium-froid` : texte non compressé", "  - `GET https://app.test/r0`",
     "- Contradiction : une réponse déclarée dit « conforme », la mesure dit « non conforme ». La mesure est retenue.",
-    "- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée.",
+    "- Lecture de rgesn-audit : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée.",
     "**Remédiation.** Activer la compression (Brotli ou GZIP) pour ces réponses textuelles.", "Mise en œuvre, fiche 6.3 :",
     "> Ne pas confondre avec le critère 5.2 sur la compression des images (qui n’aborde pas la compression lors du transfert)."]) assert.ok(section.includes(line), line);
 });
@@ -183,16 +183,16 @@ test("identical contradiction bullets of a requirement are printed once, in the 
   ]);
 });
 
-test("a requirement that is not evaluated has no reading of Constat, since it has no verdict to read", () => {
+test("a requirement that is not evaluated has no reading of rgesn-audit, since it has no verdict to read", () => {
   const section = requirementSection(render(makeSet()).text, "6.3/compression-texte");
   assert.equal(section, ["#### 6.3/compression-texte : non évalué", "", `> ${citationOf("6.3/compression-texte")}`, ""].join("\n"));
 });
-test("the bullets of a requirement come in this order: findings, contradictions, readings of Constat", () => {
+test("the bullets of a requirement come in this order: findings, contradictions, readings of rgesn-audit", () => {
   const s = makeSet(); s.relevesOk();
   s.requete(A, { url: "https://app.test/r0", type_mime: "application/json", encodage: null, type_ressource: "Fetch" }); hostsOf(s, ["app.test"]);
   s.declaration("declaration.reponse", { exigence: "6.3/compression-texte" }, "2027-01-01"); // conforme, against the measure
   const told = requirementSection(render(s).text, "6.3/compression-texte").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.split(" : ")[0]);
-  assert.deepEqual(told, ["- Parcours `p`, étape `a`, profil `chromium-froid`", "- Contradiction", "- Lecture de Constat"]);
+  assert.deepEqual(told, ["- Parcours `p`, étape `a`, profil `chromium-froid`", "- Contradiction", "- Lecture de rgesn-audit"]);
 });
 
 test("the bullets follow the plan, steps then iterations, not the order of the hashes", () => {
@@ -230,7 +230,7 @@ test("a confirmation that decides the inverse of the proposal says so", () => {
   s.declaration("declaration.confirmation", { exigence: "3.3/ipv6", decision: "non_conforme", proposition: fingerprint }, "2027-01-01");
   const section = requirementSection(render(s).text, "3.3/ipv6");
   assert.ok(section.startsWith("#### 3.3/ipv6 : non conforme (déclaration)\n"));
-  assert.ok(section.includes("\n- La confirmation contredit la proposition de Constat.\n"));
+  assert.ok(section.includes("\n- La confirmation contredit la proposition de rgesn-audit.\n"));
 });
 
 test("an expired answer is a proposal: its reason, its remediation and the entry to renew it", () => {
@@ -358,13 +358,13 @@ test("a confirmation that is not retained says why, after the contradictions; a 
   assert.ok(!confirmed({}).some((line) => line.startsWith("- Confirmation non retenue")));
 });
 
-test("a proposed verdict has its reading of Constat too: 6.3 with nothing under control proposes na", () => {
+test("a proposed verdict has its reading of rgesn-audit too: 6.3 with nothing under control proposes na", () => {
   const s = makeSet(); s.relevesOk();
   for (const cell of [A, B, C]) s.requete(cell, { url: "https://cdn.test/lib.js", encodage: null }); // a third party's text: not judged by 6.3
   hostsOf(s, ["cdn.test"]);
   const section = requirementSection(render(s).text, "6.3/compression-texte");
   assert.ok(section.startsWith("#### 6.3/compression-texte : à confirmer (proposé : sans objet (N/A))\n"), section);
-  assert.ok(section.includes("\n- Lecture de Constat : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. "), section);
+  assert.ok(section.includes("\n- Lecture de rgesn-audit : La fiche cite « HTML, CSS, JavaScript par exemple », sans liste fermée. "), section);
 });
 
 test("ignored requests are listed after the table of measures, per step and profile in the order of the plan, with the largest count over the iterations", () => {

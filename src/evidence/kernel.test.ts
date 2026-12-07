@@ -15,7 +15,7 @@ import { writeSetByHand } from "../testing/hand-written-set.ts";
 
 const made: string[] = [];
 const tmp = () => {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   made.push(directory);
   return directory;
 };
@@ -295,7 +295,7 @@ test("closing a set whose id already exists keeps the existing directory and del
   assert.equal(readSet(second.directory).jeu.id, first.id);
 });
 test("the working directory is named at random and the jeux directory is created when missing", () => {
-  const directory = join(tmp(), "nested", ".constat");
+  const directory = join(tmp(), "nested", ".rgesn-audit");
   const first = open(directory);
   assert.match(readdirSync(join(directory, "jeux"))[0]!, /^\.en-cours-[0-9a-f]{8}$/);
   const second = fresh(directory);

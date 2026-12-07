@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "constat": "node src/constat.ts",
+    "rgesn-audit": "node src/rgesn-audit.ts",
     "witness": "node witness/start.ts",
     "test": "node --test",
     "typecheck": "tsc --noEmit",

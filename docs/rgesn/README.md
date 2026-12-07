@@ -1,6 +1,6 @@
 # RGESN 2024 — publications officielles
 
-Ces fichiers font foi pour Constat. Ils ne sont jamais modifiés. Leur rôle est fixé par ADR-002 D1.
+Ces fichiers font foi pour rgesn-audit. Ils ne sont jamais modifiés. Leur rôle est fixé par ADR-002 D1.
 
 | Fichier | Rôle | Source | Téléchargé le | sha256 |
 |---|---|---|---|---|

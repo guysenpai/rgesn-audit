@@ -48,7 +48,7 @@ let tls12 = 0, tls13 = 0, plain = 0, closed = 0;
 let directory: string | undefined; // holds a private key: removed in after
 let credentials: { key: Buffer; cert: Buffer };
 before(async () => {
-  directory = mkdtempSync(join(tmpdir(), "constat-tls-"));
+  directory = mkdtempSync(join(tmpdir(), "rgesn-audit-tls-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem"), "-days", "2", "-subj", "/CN=localhost"], { stdio: "ignore" });
   credentials = { key: readFileSync(join(directory, "key.pem")), cert: readFileSync(join(directory, "cert.pem")) };
   const gone = createHttpServer();

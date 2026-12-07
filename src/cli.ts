@@ -1,4 +1,4 @@
-// `constat auditer` and `constat rejouer`: the command line of the audit and of the replay.
+// `rgesn-audit auditer` and `rgesn-audit rejouer`: the command line of the audit and of the replay.
 import { parseArgs } from "node:util";
 import { audit } from "./audit.ts";
 import { isRealDate, REAL_DATE_HINT } from "./evidence/records.ts";
@@ -10,7 +10,7 @@ const COMMANDS = new Map<string, { usage: string; run(args: string[]): void | Pr
   ["auditer", { usage: "auditer [--config <fichier>] [--sortie <dossier>]", run: auditer }],
   ["rejouer", { usage: REJOUER, run: rejouer }],
 ]);
-const USAGE = [...COMMANDS.values()].map(({ usage }) => `constat ${usage}`).join(" | ");
+const USAGE = [...COMMANDS.values()].map(({ usage }) => `rgesn-audit ${usage}`).join(" | ");
 
 // The paths come after the criteria, the two files last.
 function print({ evaluation, fichiers, avertissements }: ReplayResult, ...paths: string[]): void {
@@ -20,7 +20,7 @@ function print({ evaluation, fichiers, avertissements }: ReplayResult, ...paths:
 }
 
 function rejouer(args: string[]): void {
-  const { values } = parseArgs({ args, options: { jeu: { type: "string" }, date: { type: "string" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
+  const { values } = parseArgs({ args, options: { jeu: { type: "string" }, date: { type: "string" }, sortie: { type: "string", default: ".rgesn-audit" } }, allowPositionals: false });
   if (values.jeu === undefined) throw new Error(`--jeu is required: ${REJOUER}`);
   // Refused here, where it enters, so that the line names the option and not the field of the evaluation.
   if (values.date !== undefined && !isRealDate(values.date)) throw new Error(`--date: ${REAL_DATE_HINT}, got ${JSON.stringify(values.date)}`);
@@ -28,7 +28,7 @@ function rejouer(args: string[]): void {
 }
 
 async function auditer(args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { config: { type: "string", default: "constat.config.ts" }, sortie: { type: "string", default: ".constat" } }, allowPositionals: false });
+  const { values } = parseArgs({ args, options: { config: { type: "string", default: "rgesn-audit.config.ts" }, sortie: { type: "string", default: ".rgesn-audit" } }, allowPositionals: false });
   const result = await audit({ config: values.config, sortie: values.sortie });
   print(result, result.jeu);
   // Written and printed all the same: the set and the report say which steps failed.

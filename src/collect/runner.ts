@@ -15,7 +15,7 @@ import { type NetworkRecorder, attachNetwork } from "./network.ts";
 import { within } from "./within.ts";
 
 export type CollectOptions = {
-  sortie: string;                 // the .constat directory
+  sortie: string;                 // the .rgesn-audit directory
   outil: string;                  // version of the tool
   declarations?: RawEvidence[];   // from parseDeclarations
   stepTimeoutMs?: number;         // default 60000

@@ -37,7 +37,7 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
   // The verdicts on the witness rest on declared answers that expire: a fixed clock keeps them from changing with the calendar.
   const now = () => new Date("2026-12-02T10:00:00.000Z");
   const directories: string[] = [];
-  const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "constat-")); directories.push(directory); return directory; };
+  const temporary = () => { const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-")); directories.push(directory); return directory; };
   const run = async (config: AuditConfig, options: Partial<CollectOptions> = {}) => {
     const sortie = temporary();
     const declarations = parseDeclarations(readFileSync("witness/ecoconception.yaml", "utf8"), mapping).preuves;
@@ -350,7 +350,7 @@ await witness.close();
 `;
 
 test("only a refusal of a field of the request itself is counted; a refusal of the envelope the runner builds is a defect", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const writer = openSet({ directory });
   writer.writePlan({ profils: [{ nom: "chromium-froid", navigateur: "chromium", session: "froide" }], iterations: 1,

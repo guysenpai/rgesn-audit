@@ -306,7 +306,7 @@ Une fois la réponse déclarée : `evalue` / `conforme`, provenance affichée «
 confirmations:
   - exigence: "2.4/navigateurs"
     decision: conforme
-    proposition: "sha256:7be1…"     # copiée du rapport, ou écrite par `constat confirmer`
+    proposition: "sha256:7be1…"     # copiée du rapport, ou écrite par `rgesn-audit confirmer`
     justification: "Parcours critiques déroulés à la main sur Safari 17.0 (septembre 2023)."
     par: "équipe front"
     le: 2026-11-20
@@ -393,7 +393,7 @@ confirmations:
 **Décision.**
 
 ```
-.constat/
+.rgesn-audit/
   jeux/<jeu_id>/
     index.json               plan, contextes, racines ; son hash est jeu_id
     plan.json
@@ -417,7 +417,7 @@ confirmations:
 | Diagnostic | preuves internes, blobs | Courte : 14 jours par défaut. |
 
 - L'archive de preuves suffit au rejeu (D10). L'archive de diagnostic ne sert qu'à préciser la remédiation.
-- Constat n'héberge rien en V1. La rétention passe par les réglages d'artefacts de la CI et, pour les jeux de référence, par un stockage durable à choisir au sujet 8.
+- rgesn-audit n'héberge rien en V1. La rétention passe par les réglages d'artefacts de la CI et, pour les jeux de référence, par un stockage durable à choisir au sujet 8.
 
 **Pourquoi.**
 - *JSON Lines.* Un run interrompu laisse un jeu partiel lisible, avec ses relevés en échec. Le fichier se compare, se lit avec jq ou DuckDB, et le hash par ligne est naturel.
@@ -529,7 +529,7 @@ observé : GET https://api.exemple.fr/entreprises/4521/salaries?email=a.martin%4
 - ADR-000 D18 et le garde-fou d'ADR-000 D19 se réduisent à ceci : des jeux de test, des évaluations attendues, une comparaison de hash.
 - Si le yaml n'était pas ingéré, rejouer un audit de mars demanderait de retrouver le yaml de mars.
 
-**Exemple.** `mapping_rev` passe de 7 à 8 et redécoupe 6.2. `constat rejouer --jeu sha256:ab12… --mapping 8` produit une nouvelle évaluation sans navigateur. Le gate signale les verdicts qui changent, sans bloquer (ADR-000 D15).
+**Exemple.** `mapping_rev` passe de 7 à 8 et redécoupe 6.2. `rgesn-audit rejouer --jeu sha256:ab12… --mapping 8` produit une nouvelle évaluation sans navigateur. Le gate signale les verdicts qui changent, sans bloquer (ADR-000 D15).
 
 **Compromis.** Un rejeu ne produit pas ce que la collecte n'a pas observé. Un nouveau check qui demande un nouveau type de preuve reste `non_evalue` sur les anciens jeux.
 
@@ -545,7 +545,7 @@ observé : GET https://api.exemple.fr/entreprises/4521/salaries?email=a.martin%4
 | 3. Collecte runtime | Collecteurs sans accès au disque, émission par le noyau. Un relevé par cellule, passe et itération, y compris en échec. Schémas de charge : classes de masquage, champs d'identité, entiers. Valeur de N, profils, états de session. Ni HAR ni trace persistés. Canaris dans les données de test. |
 | 4. Collecte repo | `config.valeur` par liste blanche de clés, jamais de copie de fichier. Attributions au code en preuves internes, séparées des synthèses exportables. |
 | 5. Moteur de règles et remédiation | Un check reçoit une cellule et ses preuves, et renvoie des constats. L'agrégation de D4 vit dans le moteur. Moteur pur, date d'évaluation en entrée, relevés vérifiés avant l'appel d'un check. Avis de LLM hors des preuves et hors de l'empreinte de proposition. |
-| 6. `ecoconception.yaml` | Trois sortes d'entrée : réponse, confirmation, `na`. Chacune avec justification, `par`, `le`, `expire_le`. Empreinte de proposition pour les confirmations. Commande `constat confirmer`. Durée maximale de validité. |
+| 6. `ecoconception.yaml` | Trois sortes d'entrée : réponse, confirmation, `na`. Chacune avec justification, `par`, `le`, `expire_le`. Empreinte de proposition pour les confirmations. Commande `rgesn-audit confirmer`. Durée maximale de validité. |
 | 7. Sorties et gate | Comparaison par clé de comparaison. Agrégats et instabilités lus dans l'évaluation. Politique sur les contradictions. Déclaration générée à partir d'une évaluation désignée par son hash. |
 | 8. Packaging | JSON Schema publiés. Commandes `rejouer`, `fusionner`, `exporter`, `migrer`. Stockage durable des jeux de référence. Deux artefacts de CI à rétention distincte. |
 | 9. Plan d'implémentation | Jeux de test et évaluations attendues dès la tranche verticale. Application témoin avec des canaris et au moins une contradiction volontaire. |
@@ -563,7 +563,7 @@ observé : GET https://api.exemple.fr/entreprises/4521/salaries?email=a.martin%4
 
 ## Sources consultées
 
-- ADR-000 — Périmètre et principes fondateurs de Constat.
+- ADR-000 — Périmètre et principes fondateurs de rgesn-audit.
 - RGESN 2024, PDF officiel, consulté en ligne : https://ecoresponsable.numerique.gouv.fr/docs/2024/rgesn-mai2024/referentiel_general_ecoconception_des_services_numeriques_version_2024.pdf
   - p. 2 : allégations environnementales (fiabilité, transparence, vérifiabilité)
   - p. 7 : contenu de la déclaration, mise à jour, échantillon évalué, note 7

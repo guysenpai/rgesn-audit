@@ -13,7 +13,7 @@ const run = async () => {};
 const valid = (): AuditConfig => ({ url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run }, { id: "b", run }] }] });
 const broken = (change: (config: any) => void) => { const config = valid(); change(config); return () => defineAudit(config); };
 const scratch = (t: TestContext) => {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   return directory;
 };
@@ -46,7 +46,7 @@ test("a canary that is too short is refused without being quoted", () => {
 });
 
 test("the witness description loads, with its declarations", async () => {
-  const { config, yaml } = await loadConfig("witness/constat.config.ts");
+  const { config, yaml } = await loadConfig("witness/rgesn-audit.config.ts");
   assert.equal(config.url, "http://127.0.0.1:8787");
   assert.deepEqual(config.parcours.map((p) => [p.id, p.critique, p.etapes.map((e) => e.id)]), [["consulter-salaries", true, ["accueil", "liste", "fiche"]]]);
   assert.deepEqual(config.canaris, ["4821300977", "camille.martin@temoin.test", "Camille Martin"]);
@@ -156,9 +156,9 @@ test("loadConfig reads the declarations next to the configuration file, wherever
   const directory = scratch(t);
   mkdirSync(join(directory, "audit"));
   const source = (extra: string) => `export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }]${extra} };\n`;
-  writeFileSync(join(directory, "audit", "constat.config.ts"), source(', declarations: "../autre.yaml"'));
+  writeFileSync(join(directory, "audit", "rgesn-audit.config.ts"), source(', declarations: "../autre.yaml"'));
   writeFileSync(join(directory, "autre.yaml"), "version: 1\n");
-  assert.equal((await loadConfig(join(directory, "audit", "constat.config.ts"))).yaml, "version: 1\n");
+  assert.equal((await loadConfig(join(directory, "audit", "rgesn-audit.config.ts"))).yaml, "version: 1\n");
   writeFileSync(join(directory, "audit", "ecoconception.yaml"), "version: 1\nreponses: []\n");
   writeFileSync(join(directory, "audit", "defaut.config.ts"), source(""));
   assert.equal((await loadConfig(join(directory, "audit", "defaut.config.ts"))).yaml, "version: 1\nreponses: []\n");

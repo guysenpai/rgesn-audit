@@ -73,7 +73,7 @@ const EXPECTED = [
   ["6.3/compression-texte", "evalue", "non_conforme", "mesure"]];
 
 test("from a set written by the kernel to the evaluation and the report", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const result = replay({ jeu: writeSet(sortie).directory, sortie });
   const requirements = result.evaluation.criteres.flatMap((c) => c.exigences).map((e) => [e.exigence, e.etat, e.verdict ?? e.verdict_propose, e.provenance]);
   assert.deepEqual(requirements, EXPECTED);
@@ -85,25 +85,25 @@ test("from a set written by the kernel to the evaluation and the report", () => 
   assert.deepEqual(compression.contradictions.map((c) => [c.nature, c.cellule.etape]), [["inter_provenance", "liste"]]);
   const report = readFileSync(result.fichiers.rapport, "utf8");
   for (const line of ["  - `GET http://127.0.0.1:8787/static/liste.js`", "  - `GET http://127.0.0.1:8787/api/salaries/{id}?email={v}`", "  - `GET http://127.0.0.1:8787/static/suivi.js`",
-    "#### 3.3/adequation-protocoles : à confirmer (proposé : conforme)", "- Lecture de Constat : La fiche demande un cache « quand la solution est pertinente »"]) assert.ok(report.includes(line), line);
+    "#### 3.3/adequation-protocoles : à confirmer (proposé : conforme)", "- Lecture de rgesn-audit : La fiche demande un cache « quand la solution est pertinente »"]) assert.ok(report.includes(line), line);
   assert.deepEqual(JSON.parse(readFileSync(result.fichiers.evaluation, "utf8")).id, result.evaluation.id);
 });
 test("no canary anywhere under the output directory", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   replay({ jeu: writeSet(sortie).directory, sortie });
   const files = readdirSync(sortie, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   assert.ok(files.length >= 8);
   for (const file of files) for (const canary of CANARIES) assert.ok(!readFileSync(join(file.parentPath, file.name), "utf8").includes(canary), `${file.name}: ${canary}`);
 });
 test("replaying twice gives the same evaluation; another date gives another one", () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const jeu = writeSet(sortie).directory;
   assert.equal(replay({ jeu, sortie }).evaluation.id, replay({ jeu, sortie }).evaluation.id);
   const earlier = replay({ jeu, sortie, date: "2026-06-30" });
   assert.equal(earlier.evaluation.criteres.find((c) => c.id === "3.3")!.exigences[3]!.etat, "evalue");
 });
 test("the command prints one line per criterion and fails cleanly", async () => {
-  const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+  const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const jeu = writeSet(sortie).directory;
   const lines: string[] = [];
   const original = console.log;
@@ -122,7 +122,7 @@ test("the command prints one line per criterion and fails cleanly", async () => 
 
 // What the brief states without a test of its own, and the decisions added to it.
 
-const inTmp = () => mkdtempSync(join(tmpdir(), "constat-"));
+const inTmp = () => mkdtempSync(join(tmpdir(), "rgesn-audit-"));
 async function run(argv: string[]) {
   const out: string[] = [], err: string[] = [];
   const { log, error } = { log: console.log, error: console.error };
@@ -190,16 +190,16 @@ test("the command prints the criteria that are split, in the labels of the repor
   assert.deepEqual(err, []);
   assert.deepEqual(out, ["1.3  conforme (déclaration)", "3.3  non conforme (mesure)", "6.2  non conforme (mesure)", "6.3  non conforme (mesure)", fichiers.evaluation, fichiers.rapport]);
 });
-test("--sortie is .constat by default", async () => {
+test("--sortie is .rgesn-audit by default", async () => {
   const jeu = writeSet(inTmp()).directory;
   const cwd = process.cwd();
   process.chdir(inTmp());
   try {
     const { code, out } = await run(["rejouer", "--jeu", jeu]);
     assert.equal(code, 0);
-    assert.deepEqual(readdirSync(".constat").sort(), ["evaluations", "rapports"]);
+    assert.deepEqual(readdirSync(".rgesn-audit").sort(), ["evaluations", "rapports"]);
     const [evaluation, rapport] = out.slice(-2);
-    assert.deepEqual([dirname(evaluation!), dirname(rapport!)], [join(".constat", "evaluations"), join(".constat", "rapports")]);
+    assert.deepEqual([dirname(evaluation!), dirname(rapport!)], [join(".rgesn-audit", "evaluations"), join(".rgesn-audit", "rapports")]);
     assert.ok(existsSync(evaluation!) && existsSync(rapport!));
   } finally { process.chdir(cwd); }
 });
@@ -241,7 +241,7 @@ test("a date that is not real writes nothing", async () => {
   assert.deepEqual(readdirSync(sortie), ["jeux"]);
 });
 test("run as the entry point, the command exits with the code of main; imported, it runs nothing", () => {
-  const cli = fileURLToPath(new URL("./constat.ts", import.meta.url)); // the entry file (final wave, C6)
+  const cli = fileURLToPath(new URL("./rgesn-audit.ts", import.meta.url)); // the entry file (final wave, C6)
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
   const done = spawnSync(process.execPath, [cli, "rejouer", "--jeu", jeu, "--sortie", sortie], { encoding: "utf8" });

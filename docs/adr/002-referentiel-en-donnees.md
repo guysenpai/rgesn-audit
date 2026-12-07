@@ -209,19 +209,19 @@ Pour `3.3/ipv6`, la fiche demande que les composants « fonctionnent bien » en 
 |---|---|---|---|
 | `cite` | La fiche donne la valeur. | 5.1 : « plus de 75 % des images matricielles utilisées pour le service numérique sont dans un format efficace ». 4.8 : « Le nombre de polices téléchargées est limité à deux (avec au maximum quatre variantes au total) », « La taille des polices téléchargées ne dépasse pas 400 Ko par page ou « unité d’affichage ». » | Personne. Une autre valeur, ce n'est plus le RGESN. |
 | `declare` | La fiche demande au service de fixer sa propre limite. La valeur vient de `ecoconception.yaml`. | 6.1 : « Le poids maximum par écran défini et proportionné, et respecter cette limite » ; « Le nombre de requêtes maximum par écran défini » | L'équipe, dans le yaml |
-| `interprete` | La fiche emploie un mot non chiffré, et Constat fixe une valeur. | 6.4 : « significativement supérieure à celle du contexte d’affichage ». 6.5 : « il ne doit pas y avoir de ressources chargées inutilement ». | Une nouvelle `mapping_rev` seulement |
+| `interprete` | La fiche emploie un mot non chiffré, et rgesn-audit fixe une valeur. | 6.4 : « significativement supérieure à celle du contexte d’affichage ». 6.5 : « il ne doit pas y avoir de ressources chargées inutilement ». | Une nouvelle `mapping_rev` seulement |
 
 - Un seuil `cite` porte sa citation, vérifiée comme les autres (D7).
 - La valeur d'un seuil `declare` est lue par le moteur dans la réponse déclarée, puis passée au check comme paramètre. Le check ne lit que des preuves de mesure, et sa provenance reste `mesure` : un check ne lit qu'une provenance (ADR-001 D4). Le constat cite la réponse qui a fixé le seuil. Sans réponse, le check ne tourne pas et l'exigence reste `non_evalue`.
 - Un seuil `interprete` porte sa justification. Le rapport et la déclaration générée signalent tout verdict qui en dépend, avec la valeur retenue.
 
-**Pourquoi.** Sans cette distinction, un réglage de Constat passerait pour une exigence du RGESN dans une déclaration publique (PDF p. 2).
+**Pourquoi.** Sans cette distinction, un réglage de rgesn-audit passerait pour une exigence du RGESN dans une déclaration publique (PDF p. 2).
 
 **Le mot « majoritairement ».** ADR-000 renvoyait ici le seuil de trois critères. Un seul en demande un :
 - 2.9 (« Le critère est validé si la majorité des composants d’interfaces utilisés par le service sont estimés performants écologiquement ») et 4.5 (« Le critère est validé si le service favorise le recours à des composants fonctionnels natifs lorsque cela est possible. ») relèvent du jugement humain, au niveau `declaration`. Aucun seuil chiffré n'est nécessaire.
 - Pour 6.4, l'intitulé dit « majoritairement », mais le moyen de test classe chaque image : « Pour être valider ce critère, les images du service numérique doivent entrer dans une des trois catégories suivantes ». Le moyen de test l'emporte (PDF p. 8) : chaque image est jugée. Le seuil à fixer porte sur « significativement supérieure » (Mise en œuvre), pas sur « majoritairement ».
 
-**Le mot « inutilement » (6.5).** Le moyen de test parle de ressources : « il ne doit pas y avoir de ressources chargées inutilement ». Constat juge donc chaque ressource en entier, étape par étape :
+**Le mot « inutilement » (6.5).** Le moyen de test parle de ressources : « il ne doit pas y avoir de ressources chargées inutilement ». rgesn-audit juge donc chaque ressource en entier, étape par étape :
 - Une ressource est chargée inutilement si rien n'en sert dans l'étape : un script dont aucun code ne s'exécute, une image qui n'entre jamais dans la fenêtre. Exemples : le code d'une autre page chargé par avance, une image de bas de page chargée alors que le parcours ne défile pas jusqu'à elle.
 - Une ressource qui sert dans une autre étape reste concernée (ADR-000 D9).
 - Du code inutilisé à l'intérieur d'une ressource qui sert ne rend pas le critère non conforme. Sa part en octets reste un indicateur en tête du rapport (ADR-000 D13).
@@ -271,14 +271,14 @@ Cette lecture est un seuil `interprete` : le rapport et la déclaration signalen
 5. Les effectifs sont 30, 29 et 19, et le total des pondérations est 100,25.
 6. `applicable_a_tous` est vrai pour exactement 18 critères.
 
-**Dans la CI de Constat, à chaque PR :**
+**Dans la CI de rgesn-audit, à chaque PR :**
 
 7. Le script relit le tableur et les empreintes, sans poppler. La priorité et la difficulté de chaque critère de `rgesn-2024.json` sont celles du tableur. Les règles 1, 2, 3, 5 et 6 sont rejouées sur le fichier produit, qui doit enregistrer les empreintes réelles des sources. `famille` découle de l'identifiant, et `applicable_a_tous` de la cible. Le nombre de blocs de chaque type, d'éléments de liste, de lignes de tableau et de métiers est celui de l'extraction de référence : le découpage en blocs varie d'un poppler à l'autre, on le compte donc sur le fichier au lieu de le ré-extraire. Une retouche des priorités changerait les pondérations du score : elle ne doit pas passer.
 8. Le script ré-extrait le PDF avec le poppler de la CI, et compare chaque fiche et chaque page de famille au fichier produit, de deux façons :
    - **Inclusion.** Chaque bloc de `rgesn-2024.json` se retrouve dans le texte normalisé de sa fiche. Elle détecte un texte modifié ou ajouté. Elle passe avec les versions 22.12.0 (Debian 12) et 24.02.0 (Ubuntu 24.04, celle de la CI), essayées le 2026-12-02.
    - **Comparaison dans l'ordre.** Sans les blancs ni les puces, le texte de la fiche est exactement la suite des textes du fichier produit. Elle détecte un texte retiré, déplacé ou répété. Elle passe avec poppler 26.10.0 et avec la version 24.02.0 de la CI (première exécution, le 2026-12-02, PR 1). Elle n'a pas été essayée avec la version 22.12.0.
 
-   Les critères et les familles du fichier sont ceux du PDF, dans le même ordre. `pages` et `note_7` sont ceux du PDF, et la règle 4 est rejouée. Poppler doit être présent dans la CI de Constat, pas dans l'outil livré.
+   Les critères et les familles du fichier sont ceux du PDF, dans le même ordre. `pages` et `note_7` sont ceux du PDF, et la règle 4 est rejouée. Poppler doit être présent dans la CI de rgesn-audit, pas dans l'outil livré.
 9. Chaque citation, de condition, de portée ou de seuil, se trouve mot pour mot dans la section qu'elle désigne.
 10. Chaque critère hors `a_decouper` a au moins une exigence, et chaque exigence au moins une citation de condition.
 11. Chaque critère de la note 7 hors `a_decouper` a au moins une exigence avec `publication` à vrai, sauf 3.5 (Points ouverts).
@@ -321,7 +321,7 @@ Le registre est vide tant qu'aucun check n'existe. La commande de contrôle publ
 | 5. Moteur et remédiation | Les seuils sont lus dans le mapping, et les seuils `declare` sont résolus par le moteur (D5). Le niveau atteignable se déduit du registre des checks (D4, D7). Les remédiations s'appuient sur les citations de « Mise en œuvre ». |
 | 6. `ecoconception.yaml` | Les réponses sont rattachées à un identifiant d'exigence. Les valeurs des seuils `declare` (6.1) y vivent. |
 | 7. Sorties et gate | Le rapport et la déclaration signalent tout verdict qui dépend d'un seuil `interprete`. La déclaration rassemble les éléments à publier. |
-| 8. Packaging | `poppler-utils` dans la CI de Constat, pour la règle 8 de D7. |
+| 8. Packaging | `poppler-utils` dans la CI de rgesn-audit, pour la règle 8 de D7. |
 | 9. Plan d'implémentation | D'abord l'extraction et ses contrôles. Ensuite une tranche verticale, du mapping au rapport, sur 6.3, 3.3, 6.2 et 1.3. Les sujets 3 à 8 s'écrivent à partir de ce qu'elle apprend. Les autres critères se découpent au fil de l'eau, en vidant `a_decouper`. |
 
 ## Points ouverts

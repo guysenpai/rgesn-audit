@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal :** la commande `constat auditer` déroule les parcours d'une application dans Chromium, écrit le jeu de preuves et produit le rapport. Une application témoin aux défauts connus sert de critère d'acceptation, et un jeu de référence versionné garde les résultats.
+**Goal :** la commande `rgesn-audit auditer` déroule les parcours d'une application dans Chromium, écrit le jeu de preuves et produit le rapport. Une application témoin aux défauts connus sert de critère d'acceptation, et un jeu de référence versionné garde les résultats.
 
 **Architecture :**
 - `witness/` est l'application témoin : un serveur HTTP Node, ses parcours et son `ecoconception.yaml`.
@@ -53,7 +53,7 @@ Non vérifié : les événements d'une redirection (`requestWillBeSent.redirectR
 - Iframes, workers, service workers, WebSocket : seule la cible principale de la page est observée.
 - Authentification des parcours, état de session fourni (`storageState`), autres navigateurs que Chromium.
 - Image Docker de référence, bridage CPU et réseau (ADR-000, Points ouverts).
-- Paquet npm publié : `constat.config.ts` importe le SDK par un chemin relatif.
+- Paquet npm publié : `rgesn-audit.config.ts` importe le SDK par un chemin relatif.
 - Gate CI et code de sortie selon les verdicts (sujet 7).
 - Fusion de jeux, plusieurs contextes (sujet 8).
 
@@ -65,7 +65,7 @@ Celles de la partie 1 restent valables. S'y ajoutent :
 - **Point d'écriture unique.** Les collecteurs ne touchent pas au disque : ils remettent des valeurs brutes au noyau (`openSet`, `emit`, `record`), qui masque puis écrit.
 - **Rien de brut hors du noyau.** Ni URL brute, ni en-tête, ni texte d'erreur dans un fichier. La console reçoit une ligne par étape en échec.
 - **Pas d'interception.** Ni `page.route`, ni `ignoreHTTPSErrors`, ni modification des requêtes.
-- **Tests avec navigateur.** Ils sont ignorés quand Chromium n'est pas installé, et échouent dans ce cas si `CONSTAT_REQUIRE_BROWSER=1`, ce que fait la CI. Ils comparent des verdicts, des motifs et des lignes de preuve, jamais des identifiants.
+- **Tests avec navigateur.** Ils sont ignorés quand Chromium n'est pas installé, et échouent dans ce cas si `RGESN_AUDIT_REQUIRE_BROWSER=1`, ce que fait la CI. Ils comparent des verdicts, des motifs et des lignes de preuve, jamais des identifiants.
 - **Application témoin.** Elle écoute sur `127.0.0.1` uniquement, en HTTP. Ses trois canaris sont l'identifiant, l'adresse et le nom du compte de test.
 
 ## Review Focus
@@ -78,7 +78,7 @@ Celles de la partie 1 restent valables. S'y ajoutent :
 
 ## Critères d'acceptation
 
-Sur l'application témoin, `constat auditer` donne :
+Sur l'application témoin, `rgesn-audit auditer` donne :
 
 | Critère | Résultat | Par quoi |
 |---|---|---|
@@ -201,7 +201,7 @@ git commit -m "feat(witness): witness application with known defects"
 
 **Files :**
 - Modify: `package.json`, `package-lock.json` (`npm install playwright`)
-- Create: `src/journey/config.ts`, `witness/audit.ts`, `witness/constat.config.ts`, `witness/ecoconception.yaml`
+- Create: `src/journey/config.ts`, `witness/audit.ts`, `witness/rgesn-audit.config.ts`, `witness/ecoconception.yaml`
 - Test: `src/journey/config.test.ts`
 
 **Interfaces :**
@@ -224,7 +224,7 @@ git commit -m "feat(witness): witness application with known defects"
   export function loadConfig(path: string): Promise<{ config: AuditConfig; yaml: string | null }>;
   ```
 - Produces, dans `witness/audit.ts` : `export function witnessAudit(url: string): AuditConfig;`
-- Produces, dans `witness/constat.config.ts` : `export default witnessAudit("http://127.0.0.1:8787");`
+- Produces, dans `witness/rgesn-audit.config.ts` : `export default witnessAudit("http://127.0.0.1:8787");`
 
 **Règles de `defineAudit`.** Le message d'une erreur commence par le chemin du champ (`parcours[0].etapes[1].id: …`) et ne cite jamais la valeur d'un canari.
 - Champs inconnus refusés, à tous les niveaux (`unknown field "parcour"`).
@@ -334,7 +334,7 @@ test("a canary that is too short is refused without being quoted", () => {
 });
 
 test("the witness description loads, with its declarations", async () => {
-  const { config, yaml } = await loadConfig("witness/constat.config.ts");
+  const { config, yaml } = await loadConfig("witness/rgesn-audit.config.ts");
   assert.equal(config.url, "http://127.0.0.1:8787");
   assert.deepEqual(config.parcours.map((p) => [p.id, p.critique, p.etapes.map((e) => e.id)]), [["consulter-salaries", true, ["accueil", "liste", "fiche"]]]);
   assert.deepEqual(config.canaris, ["4821300977", "camille.martin@temoin.test", "Camille Martin"]);
@@ -343,7 +343,7 @@ test("the witness description loads, with its declarations", async () => {
   assert.deepEqual(preuves.map((p) => p.charge.exigence), ["1.3/referent-identifie", "1.3/contact-publie", "3.3/adequation-protocoles", "3.3/protocoles-documentes", "6.2/strategie-cache-documentee", "6.3/compression-texte"]);
 });
 test("declarations: the default file may be absent, a named one may not", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
   const source = (extra: string) => `export default { url: "https://app.test", parcours: [{ id: "p", critique: true, etapes: [{ id: "a", run: async () => {} }] }]${extra} };\n`;
   writeFileSync(join(directory, "sans.config.ts"), source(""));
   assert.equal((await loadConfig(join(directory, "sans.config.ts"))).yaml, null);
@@ -354,7 +354,7 @@ test("declarations: the default file may be absent, a named one may not", async 
 ```
 
 - [ ] **Étape 3 : vérifier l'échec.** `npm test`. Attendu : FAIL.
-- [ ] **Étape 4 : implémenter** `src/journey/config.ts`, `witness/audit.ts`, `witness/constat.config.ts`, `witness/ecoconception.yaml`. Les étapes utilisent `getByRole` et `locator(..., { hasText })` de Playwright.
+- [ ] **Étape 4 : implémenter** `src/journey/config.ts`, `witness/audit.ts`, `witness/rgesn-audit.config.ts`, `witness/ecoconception.yaml`. Les étapes utilisent `getByRole` et `locator(..., { hasText })` de Playwright.
 - [ ] **Étape 5 : vérifier.** `npm test` et `npm run typecheck`. Attendu : PASS.
 - [ ] **Étape 6 : commit**
 
@@ -385,7 +385,7 @@ git commit -m "feat(journey): audit description, and the journey of the witness 
   ```
 - Produces, dans `src/testing/browser.ts` :
   ```ts
-  /** false when Chromium is installed; otherwise the reason to skip. Throws at import when CONSTAT_REQUIRE_BROWSER is "1" and Chromium is missing. */
+  /** false when Chromium is installed; otherwise the reason to skip. Throws at import when RGESN_AUDIT_REQUIRE_BROWSER is "1" and Chromium is missing. */
   export const SKIP_BROWSER: string | false;
   ```
 
@@ -511,7 +511,7 @@ describe("network recorder", { skip: SKIP_BROWSER }, () => {
 
 - [ ] **Étape 2 : vérifier l'échec.** `npm test`. Attendu : FAIL (module introuvable). Si la suite est ignorée, Chromium manque : relancer `npx playwright install chromium`.
 - [ ] **Étape 3 : implémenter** `src/testing/browser.ts` puis `src/collect/network.ts`. Les requêtes se rangent dans une `Map` par `requestId`.
-- [ ] **Étape 4 : vérifier.** `CONSTAT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS, aucun test ignoré.
+- [ ] **Étape 4 : vérifier.** `RGESN_AUDIT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS, aucun test ignoré.
 - [ ] **Étape 5 : commit**
 
 ```bash
@@ -594,7 +594,7 @@ let servers: Server[] = [];
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
 let tls12 = 0, tls13 = 0, plain = 0, closed = 0;
 before(async () => {
-  const directory = mkdtempSync(join(tmpdir(), "constat-tls-"));
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-tls-"));
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem"), "-days", "2", "-subj", "/CN=localhost"], { stdio: "ignore" });
   const credentials = { key: readFileSync(join(directory, "key.pem")), cert: readFileSync(join(directory, "cert.pem")) };
   const gone = createHttpServer();
@@ -640,7 +640,7 @@ git commit -m "feat(collect): DNS records and negotiated TLS version of each hos
 - Produces :
   ```ts
   export type CollectOptions = {
-    sortie: string;                 // the .constat directory
+    sortie: string;                 // the .rgesn-audit directory
     outil: string;                  // version of the tool
     declarations?: RawEvidence[];   // from parseDeclarations
     stepTimeoutMs?: number;         // default 60000
@@ -694,7 +694,7 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
   const referentiel = loadReferential(), mapping = loadMapping();
   let witness: Awaited<ReturnType<typeof startWitness>>, jeu: EvidenceSet;
   const run = async (config: AuditConfig, options: Partial<CollectOptions> = {}) => {
-    const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+    const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
     const declarations = parseDeclarations(readFileSync("witness/ecoconception.yaml", "utf8"), mapping).preuves;
     const { directory } = await collect(config, { sortie, outil: "0.1.0", declarations, quietMs: 200, ...options });
     return { sortie, jeu: readSet(directory).jeu };
@@ -779,7 +779,7 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
     const config = witnessAudit(witness.url);
     config.canaris = ["equipe-camille"];
     config.parcours[0]!.etapes.push({ id: "equipe", run: async (page) => { await page.goto(`${witness.url}/equipe-camille`); } });
-    const sortie = mkdtempSync(join(tmpdir(), "constat-"));
+    const sortie = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
     await assert.rejects(collect(config, { sortie, outil: "0.1.0", quietMs: 200 }), (error: unknown) => error instanceof CanaryLeak && error.canari === 0);
     assert.deepEqual(readdirSync(join(sortie, "jeux")), []);
   });
@@ -788,7 +788,7 @@ describe("collecting the witness", { skip: SKIP_BROWSER }, () => {
 
 - [ ] **Étape 2 : vérifier l'échec.** `npm test`. Attendu : FAIL.
 - [ ] **Étape 3 : implémenter** `src/collect/runner.ts`. Le délai d'une étape est une course entre la fonction de l'étape et un minuteur, annulé dans tous les cas.
-- [ ] **Étape 4 : vérifier.** `CONSTAT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS, aucun test ignoré. Les lignes `step … failed` des tests d'échec apparaissent sur la console : c'est attendu.
+- [ ] **Étape 4 : vérifier.** `RGESN_AUDIT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS, aucun test ignoré. Les lignes `step … failed` des tests d'échec apparaissent sur la console : c'est attendu.
 - [ ] **Étape 5 : commit**
 
 ```bash
@@ -811,14 +811,14 @@ git commit -m "feat(collect): run the journeys, cold then warm, into an evidence
 
 **Règles.**
 - `audit` : `loadConfig`, puis `parseDeclarations` si un yaml existe. S'il a des erreurs, `audit` échoue avant de lancer le navigateur, avec une erreur par ligne. Puis `collect` (avec la version de `package.json` comme `outil`) et `replay({ jeu, sortie })`.
-- `constat auditer [--config <fichier>] [--sortie <dossier>]`. Par défaut : `constat.config.ts` et `.constat`. La commande affiche ce qu'affiche `rejouer`, plus le dossier du jeu. Elle rend 0 quand l'audit a eu lieu, quels que soient les verdicts (le gate relève du sujet 7), et 1 sur une erreur, affichée sur une ligne.
+- `rgesn-audit auditer [--config <fichier>] [--sortie <dossier>]`. Par défaut : `rgesn-audit.config.ts` et `.rgesn-audit`. La commande affiche ce qu'affiche `rejouer`, plus le dossier du jeu. Elle rend 0 quand l'audit a eu lieu, quels que soient les verdicts (le gate relève du sujet 7), et 1 sur une erreur, affichée sur une ligne.
 - **Jeu de référence (T24).** `test/sets/witness/` est le dossier d'un jeu capturé sur l'application témoin, sur le port 8787. `test/sets/witness.evaluation.json` est son évaluation, en forme canonique. Le test :
   1. lit le jeu, exige qu'il n'y ait aucun avertissement, et l'évalue avec `replay` dans un dossier temporaire ;
   2. si l'évaluation est égale au fichier attendu : succès ;
-  3. sinon, si `CONSTAT_UPDATE_EXPECTED=1` et que le fichier attendu manque, ou que `entrees.checks`, `entrees.mapping_rev` ou `entrees.outil` diffèrent des siens : il réécrit le fichier et réussit ;
-  4. sinon : échec, avec le message `the result changed without a version change: bump the check version, mapping_rev or the package version, then run CONSTAT_UPDATE_EXPECTED=1 npm test`.
-- **CI.** Dans `.github/workflows/referential.yml` : après `npm ci`, une étape `npx playwright install --with-deps chromium` ; l'étape `npm test` reçoit `env: CONSTAT_REQUIRE_BROWSER: "1"`. Le commentaire d'en-tête dit que le job exécute aussi les tests avec navigateur. Les permissions et la limite de 10 minutes ne changent pas.
-- **`README.md`**, en français, court : ce que fait l'outil en deux phrases, l'installation (`npm ci`, `npx playwright install chromium`), l'essai sur l'application témoin (`npm run witness`, puis `npm run constat -- auditer --config witness/constat.config.ts`), `rejouer`, l'emplacement des sorties (`.constat/`), et un lien vers les trois ADR.
+  3. sinon, si `RGESN_AUDIT_UPDATE_EXPECTED=1` et que le fichier attendu manque, ou que `entrees.checks`, `entrees.mapping_rev` ou `entrees.outil` diffèrent des siens : il réécrit le fichier et réussit ;
+  4. sinon : échec, avec le message `the result changed without a version change: bump the check version, mapping_rev or the package version, then run RGESN_AUDIT_UPDATE_EXPECTED=1 npm test`.
+- **CI.** Dans `.github/workflows/referential.yml` : après `npm ci`, une étape `npx playwright install --with-deps chromium` ; l'étape `npm test` reçoit `env: RGESN_AUDIT_REQUIRE_BROWSER: "1"`. Le commentaire d'en-tête dit que le job exécute aussi les tests avec navigateur. Les permissions et la limite de 10 minutes ne changent pas.
+- **`README.md`**, en français, court : ce que fait l'outil en deux phrases, l'installation (`npm ci`, `npx playwright install chromium`), l'essai sur l'application témoin (`npm run witness`, puis `npm run rgesn-audit -- auditer --config witness/rgesn-audit.config.ts`), `rejouer`, l'emplacement des sorties (`.rgesn-audit/`), et un lien vers les trois ADR.
 
 - [ ] **Étape 1 : écrire les tests qui échouent** de `src/audit.test.ts`
 
@@ -837,10 +837,10 @@ import { SKIP_BROWSER } from "./testing/browser.ts";
 
 /** A config file for the witness at `url`, with its declarations next to it. */
 function project(url: string, yaml = readFileSync("witness/ecoconception.yaml", "utf8")) {
-  const directory = mkdtempSync(join(tmpdir(), "constat-"));
-  writeFileSync(join(directory, "constat.config.ts"), `import { witnessAudit } from ${JSON.stringify(pathToFileURL(resolve("witness/audit.ts")).href)};\nexport default witnessAudit(${JSON.stringify(url)});\n`);
+  const directory = mkdtempSync(join(tmpdir(), "rgesn-audit-"));
+  writeFileSync(join(directory, "rgesn-audit.config.ts"), `import { witnessAudit } from ${JSON.stringify(pathToFileURL(resolve("witness/audit.ts")).href)};\nexport default witnessAudit(${JSON.stringify(url)});\n`);
   writeFileSync(join(directory, "ecoconception.yaml"), yaml);
-  return { config: join(directory, "constat.config.ts"), sortie: join(directory, ".constat") };
+  return { config: join(directory, "rgesn-audit.config.ts"), sortie: join(directory, ".rgesn-audit") };
 }
 
 test("a faulty ecoconception.yaml stops the audit before the browser starts", async () => {
@@ -893,7 +893,7 @@ describe("auditing the witness", { skip: SKIP_BROWSER }, () => {
 
 - [ ] **Étape 2 : vérifier l'échec.** `npm test`. Attendu : FAIL.
 - [ ] **Étape 3 : implémenter** `src/audit.ts` et la commande `auditer` dans `src/cli.ts`.
-- [ ] **Étape 4 : vérifier.** `CONSTAT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS.
+- [ ] **Étape 4 : vérifier.** `RGESN_AUDIT_REQUIRE_BROWSER=1 npm test` et `npm run typecheck`. Attendu : PASS.
 - [ ] **Étape 5 : écrire le test du jeu de référence**, `src/reference-set.test.ts` :
 
 ```ts
@@ -906,16 +906,16 @@ import { canonicalize } from "./evidence/canonical.ts";
 import { replay } from "./replay.ts";
 
 const SET = "test/sets/witness", EXPECTED = "test/sets/witness.evaluation.json";
-const HINT = "the result changed without a version change: bump the check version, mapping_rev or the package version, then run CONSTAT_UPDATE_EXPECTED=1 npm test";
+const HINT = "the result changed without a version change: bump the check version, mapping_rev or the package version, then run RGESN_AUDIT_UPDATE_EXPECTED=1 npm test";
 
 test("the reference set still gives the committed evaluation (ADR-000 D19)", () => {
-  const { evaluation, avertissements } = replay({ jeu: SET, sortie: mkdtempSync(join(tmpdir(), "constat-")) });
+  const { evaluation, avertissements } = replay({ jeu: SET, sortie: mkdtempSync(join(tmpdir(), "rgesn-audit-")) });
   assert.deepEqual(avertissements, []);
   assert.deepEqual(evaluation.criteres.filter((c) => c.exigences.length > 0).map((c) => `${c.id} ${c.verdict}`), ["1.3 conforme", "3.3 non_conforme", "6.2 non_conforme", "6.3 non_conforme"]);
   const expected = existsSync(EXPECTED) ? JSON.parse(readFileSync(EXPECTED, "utf8")) : null;
   if (expected !== null && canonicalize(expected) === canonicalize(evaluation)) return;
   const versions = (entrees: { checks: string[]; mapping_rev: number; outil: string }) => canonicalize([entrees.checks, entrees.mapping_rev, entrees.outil]);
-  const mayRewrite = process.env.CONSTAT_UPDATE_EXPECTED === "1" && (expected === null || versions(expected.entrees) !== versions(evaluation.entrees));
+  const mayRewrite = process.env.RGESN_AUDIT_UPDATE_EXPECTED === "1" && (expected === null || versions(expected.entrees) !== versions(evaluation.entrees));
   assert.ok(mayRewrite, HINT);
   writeFileSync(EXPECTED, canonicalize(evaluation) + "\n");
 });
@@ -925,18 +925,18 @@ test("the reference set still gives the committed evaluation (ADR-000 D19)", () 
 
 ```bash
 OUT=$(mktemp -d)
-npm run constat -- auditer --config witness/constat.config.ts --sortie "$OUT"
+npm run rgesn-audit -- auditer --config witness/rgesn-audit.config.ts --sortie "$OUT"
 mkdir -p test/sets && cp -R "$OUT"/jeux/* test/sets/witness
-CONSTAT_UPDATE_EXPECTED=1 npm test
+RGESN_AUDIT_UPDATE_EXPECTED=1 npm test
 ```
 
   Attendu : `test/sets/witness/` contient les six fichiers du jeu, `test/sets/witness.evaluation.json` existe, et la sortie de `auditer` montre les quatre lignes des critères d'acceptation. Arrêter l'application témoin. Vérifier qu'aucun canari n'est versionné : `grep -ril -e 4821300977 -e camille test/sets` ne rend rien.
-- [ ] **Étape 7 : vérifier la garde.** `npm test` passe sans la variable. Puis, à titre d'essai : dans `src/checks/compression-texte.ts`, rendre provisoirement `sans_objet` dans tous les cas, lancer `CONSTAT_UPDATE_EXPECTED=1 npm test` : le test du jeu de référence échoue avec le message `the result changed without a version change` et le fichier attendu n'a pas changé (`git status`). Annuler l'essai (`git checkout src/checks/compression-texte.ts`).
+- [ ] **Étape 7 : vérifier la garde.** `npm test` passe sans la variable. Puis, à titre d'essai : dans `src/checks/compression-texte.ts`, rendre provisoirement `sans_objet` dans tous les cas, lancer `RGESN_AUDIT_UPDATE_EXPECTED=1 npm test` : le test du jeu de référence échoue avec le message `the result changed without a version change` et le fichier attendu n'a pas changé (`git status`). Annuler l'essai (`git checkout src/checks/compression-texte.ts`).
 - [ ] **Étape 8 : CI et README.** Modifier `.github/workflows/referential.yml` et écrire `README.md` comme décrit dans les règles.
-- [ ] **Étape 9 : vérifier.** `CONSTAT_REQUIRE_BROWSER=1 npm test`, `npm run typecheck`, `npm run verify:referential`. Attendu : PASS, aucun test ignoré. Relire le rapport produit à l'étape 6 (`$OUT/rapports/`) en entier : il doit se comprendre sans connaître le code.
+- [ ] **Étape 9 : vérifier.** `RGESN_AUDIT_REQUIRE_BROWSER=1 npm test`, `npm run typecheck`, `npm run verify:referential`. Attendu : PASS, aucun test ignoré. Relire le rapport produit à l'étape 6 (`$OUT/rapports/`) en entier : il doit se comprendre sans connaître le code.
 - [ ] **Étape 10 : commit**
 
 ```bash
 git add src/audit.ts src/audit.test.ts src/reference-set.test.ts src/cli.ts test/sets README.md .github/workflows/referential.yml
-git commit -m "feat(cli): constat auditer, reference set of the witness, browser tests in CI"
+git commit -m "feat(cli): rgesn-audit auditer, reference set of the witness, browser tests in CI"
 ```
