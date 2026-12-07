@@ -6,23 +6,26 @@ Aujourd'hui, il juge 4 critères sur 78 : 1.3 (un référent écoconception), 3.
 
 ## Installer dans votre projet
 
-Il faut Node 24 ou plus récent. L'outil n'est pas publié sur npm : on l'installe depuis un clone de ce dépôt. Ici, le clone s'appelle `rgesn-audit` et se trouve à côté de votre projet.
-
-Dans le clone, installez ses dépendances, puis fabriquez le paquet :
+Il faut Node 24 ou plus récent, et git. L'outil n'est pas publié sur npm : on fabrique son paquet dans un clone de ce dépôt, placé à côté de votre projet. Lancez ce bloc depuis le dossier qui contient votre projet, ici `mon-projet` :
 
 ```bash
+git clone https://github.com/guysenpai/rgesn-audit.git
+cd rgesn-audit
 npm ci
+rm -f rgesn-audit-*.tgz
 npm pack
-```
-
-`npm pack` crée dans le clone une archive, `rgesn-audit-<version>.tgz`. Gardez-y seulement la dernière : la commande suivante prend l'archive qu'elle y trouve. Dans votre projet :
-
-```bash
+cd ../mon-projet
 npm install ../rgesn-audit/rgesn-audit-*.tgz
 npx playwright install chromium
 ```
 
-La première commande installe l'outil et ce dont il a besoin : Playwright, qui pilote le navigateur, et yaml. La seconde télécharge Chromium ; s'il est déjà là, elle ne fait rien. Sous Linux, ajoutez `--with-deps` : Chromium a besoin de bibliothèques du système, et cette option les installe avec lui.
+Pas encore de projet ? Créez d'abord un projet vide au même endroit : `mkdir mon-projet && (cd mon-projet && npm init -y)`.
+
+- `npm ci` installe ce dont le clone a besoin et compile l'outil. `rm -f` retire les archives d'une version précédente, puis `npm pack` fabrique celle de la version du clone, `rgesn-audit-<version>.tgz`.
+- `npm install` installe cette archive dans votre projet, avec ce dont l'outil a besoin : Playwright, qui pilote le navigateur, et yaml. Il écrit dans le `package.json` de votre projet une ligne comme `"rgesn-audit": "file:../rgesn-audit/rgesn-audit-0.1.0.tgz"` : un coéquipier qui lance `npm install` dans ce projet a besoin de la même archive, au même endroit.
+- `npx playwright install chromium` télécharge Chromium ; s'il est déjà là, elle ne fait rien. Sous Linux, ajoutez `--with-deps` : Chromium a besoin de bibliothèques du système, et cette option les installe avec lui.
+
+Lancez ensuite les commandes `npx rgesn-audit …` dans votre projet, là où l'outil est installé : ailleurs, `npx` irait chercher un paquet de ce nom sur le registre npm. `npx rgesn-audit --help` rappelle les options des deux commandes.
 
 ## Premier audit
 
@@ -32,7 +35,7 @@ Dans votre projet, donnez l'adresse d'une page :
 npx rgesn-audit auditer --url https://votre-site.example
 ```
 
-L'outil ouvre la page dans Chromium, puis affiche une ligne par critère jugé et trois chemins. Sur la page d'accueil de l'application témoin de ce dépôt, il affiche :
+L'outil ouvre la page dans Chromium, puis affiche une ligne par critère jugé et trois chemins. Voici ce qu'il affiche sur la page d'accueil de l'application témoin, une petite application de démonstration livrée avec ce dépôt, qui a des défauts connus (voir « Développer l'outil ») :
 
 ```text
 1.3  non évalué
@@ -44,9 +47,18 @@ L'outil ouvre la page dans Chromium, puis affiche une ligne par critère jugé e
 .rgesn-audit/rapports/1ec924fb41d219174cabcf3e643cd59ae3d6b3b27f65be1a6fa419b1c025c7bd.md
 ```
 
-Chaque ligne donne un numéro de critère, puis son état : `conforme` ou `non conforme`, suivi de ce qui fonde le verdict (`mesure` : ce que l'outil a observé ; `déclaration` : ce que votre équipe a déclaré). `non évalué` veut dire que l'outil n'a rien pour juger : ni mesure, ni déclaration. `à confirmer` attend une réponse de votre équipe (voir « Ce que vous déclarez »).
+Les identifiants de 64 caractères seront autres chez vous : ils changent à chaque audit.
 
-Le premier chemin est le jeu de preuves : ce que l'outil a observé, gardé tel quel. Le dernier est le rapport, en Markdown : c'est le fichier à ouvrir. Chaque critère y est découpé en exigences, des points que l'on vérifie un à un. Pour chacune, le rapport dit ce qui a été mesuré ou déclaré, et comment atteindre la conformité.
+Un critère est fait de plusieurs exigences, des points que l'on vérifie un à un. Sa ligne donne la pire d'entre elles :
+
+- `non conforme` dès qu'une exigence l'est ;
+- `conforme` seulement quand toutes le sont (ou sont sans objet) ;
+- sinon, la ligne dit ce qui manque, du plus grave au moins grave : `erreur de collecte` quand la page n'a pas pu être mesurée (la sortie d'erreur dit pourquoi) ; `non évalué` quand au moins une exigence n'a ni mesure ni déclaration ; `à confirmer (proposé : …)` quand il ne manque que votre confirmation (voir « Ce que vous déclarez ») ;
+- `sans objet (N/A)` quand aucune exigence ne s'applique à votre service.
+
+Entre parenthèses, ce qui fonde le verdict : `mesure`, ce que l'outil a observé, ou `déclaration`, ce que votre équipe a déclaré.
+
+Le premier chemin est le jeu de preuves : ce que l'outil a observé, gardé tel quel. Le dernier est le rapport, en Markdown : c'est le fichier à ouvrir. Il donne l'état de chaque exigence, ce qui a été mesuré ou déclaré, et comment atteindre la conformité : c'est là qu'il faut regarder quand une ligne surprend. Dans l'exemple ci-dessus, `6.2  non évalué` vient de ce que `6.2/cache-navigateur` est conforme par la mesure, alors que `6.2/strategie-cache-documentee` attend une déclaration.
 
 ## Une visite plus longue
 
@@ -84,7 +96,7 @@ L'extension `.mts` fait lire le fichier comme un module JavaScript (il utilise `
 
 Ce qu'il faut savoir en écrivant les étapes :
 
-- Chaque parcours est joué trois fois. D'abord, enregistré, dans un navigateur neuf au cache vide. Puis deux fois dans un second navigateur neuf : une première fois sans rien enregistrer, pour remplir son cache, et une seconde fois enregistrée, avec ce cache. Un parcours doit donc supporter d'être rejoué : une session déjà ouverte, un formulaire déjà envoyé. Le champ `iterations` (1 par défaut) répète le tout.
+- Chaque parcours est joué trois fois. D'abord, mesuré, dans un navigateur neuf au cache vide. Puis deux fois dans un second navigateur neuf : une première fois sans mesure, pour remplir son cache, et une seconde fois mesurée, avec ce cache. Un parcours doit donc supporter d'être rejoué : une session déjà ouverte, un formulaire déjà envoyé. Le champ `iterations` (1 par défaut) répète le tout.
 - N'utilisez pas `page.route` : intercepter les requêtes coupe le cache du navigateur, et le cache est ce que juge le critère 6.2.
 - Un site dont le navigateur refuse le certificat ne peut pas être audité. Aucune option n'ignore les erreurs de certificat : sans certificat valide, le navigateur n'utilise pas son cache.
 - Une connexion s'écrit comme une étape : sa fonction remplit le formulaire et l'envoie. Lisez le mot de passe dans une variable d'environnement (`process.env`), pas dans le fichier. Mettez dans le champ `canaris` ce qui désigne le compte (son identifiant, son e-mail, son nom ; 8 caractères au moins) : si l'une de ces valeurs se retrouve dans le jeu de preuves, l'outil s'arrête en erreur et ne le garde pas.
@@ -100,7 +112,19 @@ reponses:
   - { exigence: "1.3/referent-identifie", decision: conforme, justification: "Une référente écoconception est nommée.", par: "équipe produit", le: 2026-12-07, expire_le: 2027-12-07 }
 ```
 
-Une réponse nomme une exigence (son nom figure dans le rapport), donne la décision (`conforme` ou `non_conforme`), sa justification, qui la donne, quand, et jusqu'à quand elle vaut. Passé sa date `expire_le`, une réponse ne compte plus. Si une réponse contredit la mesure, le rapport le signale et retient la mesure.
+Une réponse nomme une exigence (son nom figure dans le rapport) et donne la décision (`conforme` ou `non_conforme`), sa justification (`justification`), qui la donne (`par`), quand (`le`) et jusqu'à quand elle vaut (`expire_le`) : passé cette date, elle ne compte plus. Ici, 1.3 reste `non évalué` : son autre exigence, `1.3/contact-publie`, n'a pas de réponse.
+
+Les exigences que seule une déclaration peut régler aujourd'hui :
+
+| Exigence | Ce qu'elle demande | `publication` |
+|---|---|---|
+| `1.3/referent-identifie` | le nom du ou des référents écoconception, et leurs qualifications | non |
+| `1.3/contact-publie` | un contact, publié dans la déclaration d'écoconception ou un autre document public | oui |
+| `3.3/adequation-protocoles` | des protocoles adaptés aux contenus transférés, au regard de leur empreinte environnementale | non |
+| `3.3/protocoles-documentes` | les protocoles utilisés, documentés dans la déclaration d'écoconception | oui |
+| `6.2/strategie-cache-documentee` | la stratégie de cache du navigateur, expliquée dans la déclaration d'écoconception | oui |
+
+Le champ `publication` reprend les mots que votre service publie, dans sa déclaration d'écoconception par exemple ; il est demandé pour déclarer `conforme` une exigence marquée « oui ». Les exigences mesurées peuvent aussi recevoir une réponse : si elle contredit la mesure, le rapport le signale et retient la mesure. Le fichier [`witness/ecoconception.yaml`](witness/ecoconception.yaml) de ce dépôt est un exemple complet.
 
 Parfois l'outil propose un verdict sans pouvoir l'établir seul : par exemple quand une réponse a expiré. Le rapport marque alors l'exigence « à confirmer » et donne l'entrée à ajouter sous `confirmations:` dans `ecoconception.yaml`. Il reste à y écrire la justification (`justification`) et votre nom (`par`).
 
@@ -124,7 +148,7 @@ Tout est écrit dans le dossier `.rgesn-audit/` du dossier où vous lancez la co
 
 La sortie standard ne donne que les résultats : les lignes des critères et les chemins. La sortie d'erreur donne une ligne par étape qui a échoué, et par serveur que l'outil n'a pas pu examiner.
 
-`auditer` rend 0 quand l'audit a eu lieu, c'est-à-dire quand au moins une étape d'un parcours critique a été mesurée, quels que soient les verdicts. Sinon (le site ne répond pas, par exemple), il écrit et affiche tout de même ce qu'il a, le dit sur la sortie d'erreur et rend 1. Une erreur (un fichier de configuration faux, une option inconnue) rend 1 aussi, avec une ligne qui la décrit. `rejouer` rend 0, ou 1 sur une erreur.
+`auditer` rend 0 quand l'audit a eu lieu, c'est-à-dire quand au moins une étape d'un parcours critique a été mesurée, quels que soient les verdicts. Sinon (le site ne répond pas, par exemple), il écrit et affiche tout de même ce qu'il a, le dit sur la sortie d'erreur et rend 1. Avec `--url`, une page qui répond par une erreur (404, 500…) compte comme une page qui ne répond pas : la sortie d'erreur donne son code (`the page answered 404`), les critères mesurés lisent `erreur de collecte`, et la commande rend 1. Une erreur (un fichier de configuration faux, une option inconnue) rend 1 aussi, avec une ligne qui la décrit. `rejouer` rend 0, ou 1 sur une erreur.
 
 ## Ce que l'outil ne voit pas
 
