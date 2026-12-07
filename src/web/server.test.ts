@@ -5,6 +5,7 @@ import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { chromium } from "playwright";
 import { startWitness } from "../../witness/server.ts";
 import { loadReferential } from "../referential/load.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
@@ -144,5 +145,60 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
     assert.deepEqual(list.map((entry: { id: string }) => entry.id), [missing.id, done.id]);
     assert.deepEqual(list[1], { id: done.id, date: done.date, hotes: ["127.0.0.1"], a_eu_lieu: true, criteres: done.criteres });
     assert.deepEqual(JSON.parse((await send(web.url, `/audits/${done.id}`)).body), done);
+  });
+});
+
+describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 }, () => {
+  let witness: Awaited<ReturnType<typeof startWitness>>;
+  let web: Awaited<ReturnType<typeof startWeb>>;
+  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  before(async () => { witness = await startWitness(); web = await startWeb({ sortie: join(temporary(), ".rgesn-audit"), port: 0 }); browser = await chromium.launch(); });
+  after(async () => { await browser.close(); await web.close(); await witness.close(); });
+
+  test("type the address, press Enter: the result, focused, and the audit under « Audits précédents »; choosing it shows it again", async () => {
+    const page = await browser.newPage();
+    const errors: string[] = [], foreign: string[] = [];
+    page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => { if (new URL(request.url()).origin !== web.url) foreign.push(request.url()); });
+    await page.goto(web.url);
+    assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "rgesn-audit");
+    assert.match((await page.locator("main > p").first().textContent())!, /4 critères sur 78/);
+    const status = page.getByRole("status");
+    assert.equal(await status.getAttribute("aria-live"), "polite");
+
+    const field = page.getByLabel("Adresse de la page");
+    await field.fill(witness.url);
+    await field.press("Enter");
+    const button = page.getByRole("button", { name: "Auditer" });
+    assert.ok(await button.isDisabled());
+    assert.match((await status.textContent())!, /trois fois.*quelques secondes à une minute/);
+
+    const heading = page.getByRole("heading", { name: "Résultat de l'audit" });
+    await heading.waitFor();
+    const rows = async () => page.locator("#criteres tr").evaluateAll((trs) => trs.map((tr) => [...tr.children].map((cell) => cell.textContent)));
+    assert.deepEqual(await rows(), IDS.map((id, index) => [id, TITLES[index], STATES[index]]));
+    assert.ok(await heading.evaluate((element) => element === document.activeElement));
+    assert.ok(!(await button.isDisabled()));
+    assert.match((await page.locator("#resume").textContent())!, /127\.0\.0\.1/);
+    assert.ok(await page.locator("#non-lieu").isHidden());
+    for (const name of ["rgesn-audit — rapport d'audit", "Mesures", "Indicateurs", "Critères"]) assert.ok(await page.locator("#rapport").getByRole("heading", { name, exact: true }).isVisible(), name);
+    const earlier = page.locator("#precedents li");
+    await earlier.first().waitFor();
+    assert.equal(await earlier.count(), 1);
+    assert.match((await earlier.first().textContent())!, /127\.0\.0\.1[^]*1\.3 non évalué[^]*3\.3 non conforme \(mesure\)[^]*6\.2 non évalué[^]*6\.3 conforme \(mesure\)/);
+
+    // A new visit: the result is empty until an earlier audit is chosen, with the keyboard.
+    await page.reload();
+    assert.ok(await heading.isHidden());
+    await page.locator("#precedents button").first().focus();
+    await page.keyboard.press("Enter");
+    await heading.waitFor();
+    assert.deepEqual(await rows(), IDS.map((id, index) => [id, TITLES[index], STATES[index]]));
+    assert.ok(await heading.evaluate((element) => element === document.activeElement));
+
+    assert.deepEqual(errors, []);
+    assert.deepEqual(foreign, []);
+    await page.close();
   });
 });

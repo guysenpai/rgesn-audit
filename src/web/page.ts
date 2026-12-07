@@ -41,6 +41,140 @@ export const PAGE = `<!doctype html>
 </html>
 `;
 
-export const STYLE = "";
+export const STYLE = `:root {
+  color-scheme: light dark;
+  --fond: #ffffff; --texte: #1f1f1f; --discret: #555555; --bord: #cccccc; --surface: #f1f1f1;
+  --accent: #0b57d0; --conforme: #146c2e; --non-conforme: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fond: #151515; --texte: #e6e6e6; --discret: #b4b4b4; --bord: #4a4a4a; --surface: #242424; --accent: #8ab4f8; --conforme: #6dd58c; --non-conforme: #ffb4ab; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+h1 { margin: 0 0 .5rem; font-size: 1.75rem; }
+h2 { margin: 2rem 0 .75rem; font-size: 1.35rem; }
+h3 { font-size: 1.15rem; }
+h4 { margin-top: 1.75rem; font-size: 1.05rem; }
+h5 { font-size: 1rem; }
+h2, h3, h4, h5 { line-height: 1.3; overflow-wrap: anywhere; }
+form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 .5rem; }
+label { flex-basis: 100%; font-weight: 600; }
+input { flex: 1 1 14rem; min-width: 0; padding: .55rem .7rem; font: inherit; color: inherit; background: var(--fond); border: 1px solid var(--discret); border-radius: 6px; }
+button { padding: .55rem 1.1rem; font: inherit; color: var(--fond); background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: progress; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#etat { min-height: 1.5em; color: var(--discret); }
+table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+caption { text-align: left; font-weight: 600; padding-bottom: .25rem; }
+th, td { padding: .4rem .5rem; border-bottom: 1px solid var(--bord); text-align: left; vertical-align: top; }
+[data-etat] { font-weight: 600; }
+[data-etat="conforme"] { color: var(--conforme); }
+[data-etat="non-conforme"] { color: var(--non-conforme); }
+#rapport { margin-top: 2rem; border-top: 1px solid var(--bord); overflow-wrap: anywhere; }
+#rapport table { display: block; overflow-x: auto; overflow-wrap: normal; font-size: .85rem; }
+#rapport th, #rapport td { padding: .3rem .35rem; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; background: var(--surface); padding: .05em .25em; border-radius: 4px; }
+pre { overflow-x: auto; padding: .75rem; background: var(--surface); border-radius: 6px; overflow-wrap: normal; }
+pre code { padding: 0; background: none; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 4px solid var(--bord); color: var(--discret); }
+#precedents { list-style: none; padding: 0; }
+#precedents li { padding: .6rem 0; border-bottom: 1px solid var(--bord); }
+#precedents button { padding: 0; color: var(--accent); background: none; border: none; text-align: left; text-decoration: underline; }
+#precedents p { margin: .2rem 0 0; color: var(--discret); font-size: .9rem; }
+`;
 
-export const SCRIPT = "";
+// Every piece of data goes in with textContent; only the report's html goes in as HTML, since the server escaped every character of it.
+export const SCRIPT = `"use strict";
+const form = document.getElementById("formulaire");
+const field = document.getElementById("adresse");
+const button = form.querySelector("button");
+const status = document.getElementById("etat");
+const heading = document.getElementById("titre-resultat");
+const RUNNING = "Audit en cours : la page est visitée trois fois, ce qui prend de quelques secondes à une minute.";
+const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit ouvrir tourne-t-il encore dans le terminal ?";
+
+/** The answer of the server, or an error that holds its sentence. */
+async function call(path, options) {
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+  const body = await response.json().catch(() => ({ erreur: UNREACHABLE }));
+  if (!response.ok) throw new Error(body.erreur);
+  return body;
+}
+
+const hostsOf = (audit) => (audit.hotes === null ? "inconnus (le jeu de preuves n'est plus là)" : audit.hotes.join(", "));
+// The colour of a state repeats its words: conforme, non conforme, or another state.
+const kindOf = (etat) => (etat.startsWith("non conforme") ? "non-conforme" : etat.startsWith("conforme") ? "conforme" : "autre");
+
+function cell(text, kind) {
+  const element = document.createElement("td");
+  element.textContent = text;
+  if (kind !== undefined) element.dataset.etat = kind;
+  return element;
+}
+
+function show(audit) {
+  document.getElementById("resume").textContent = "Hôtes audités : " + hostsOf(audit) + ". Date d'évaluation : " + audit.date + ".";
+  document.getElementById("non-lieu").hidden = audit.a_eu_lieu !== false;
+  document.getElementById("criteres").replaceChildren(...audit.criteres.map((critere) => {
+    const row = document.createElement("tr");
+    row.append(cell(critere.id), cell(critere.titre), cell(critere.etat, kindOf(critere.etat)));
+    return row;
+  }));
+  document.getElementById("rapport").innerHTML = audit.html;
+  document.getElementById("resultat").hidden = false;
+  heading.focus();
+}
+
+async function showEarlier(id) {
+  try {
+    show(await call("/audits/" + id));
+    status.textContent = "";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+async function listEarlier() {
+  try {
+    const items = (await call("/audits")).map((audit) => {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.textContent = audit.date + " — " + hostsOf(audit);
+      choice.addEventListener("click", () => showEarlier(audit.id));
+      const states = document.createElement("p");
+      states.textContent = audit.criteres.map((critere) => critere.id + " " + critere.etat).join(" · ");
+      const item = document.createElement("li");
+      item.append(choice, states);
+      return item;
+    });
+    document.getElementById("precedents").replaceChildren(...items);
+    document.getElementById("aucun").hidden = items.length > 0;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  button.disabled = true;
+  status.textContent = RUNNING;
+  try {
+    const audit = await call("/audits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: field.value }) });
+    status.textContent = "Audit terminé.";
+    show(audit);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+  await listEarlier();
+});
+
+listEarlier();
+`;
