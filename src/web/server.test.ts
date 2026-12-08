@@ -258,6 +258,20 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     await page.close();
   });
 
+  test("an audit that did not take place: the status line says so, as the result does", async (t) => {
+    t.mock.method(console, "error", () => {}); // the step that fails says why on the console
+    const page = await browser.newPage();
+    try {
+      await page.goto(web.url);
+      await page.getByLabel("Adresse de la page").fill(`${witness.url}/inconnu`);
+      await page.getByLabel("Adresse de la page").press("Enter");
+      await page.locator("#non-lieu").waitFor();
+      const said = (await page.getByRole("status").textContent())!;
+      assert.match(said, /n'a pas eu lieu/);
+      assert.ok(!said.includes("Audit terminé"), said);
+    } finally { await page.close(); }
+  });
+
   test("an audit already running, found on load or by a 409: the page says so, checks every two seconds, then refreshes the list", async () => {
     const own = await startWeb({ sortie: join(temporary(), ".rgesn-audit"), port: 0 });
     const page = await browser.newPage();

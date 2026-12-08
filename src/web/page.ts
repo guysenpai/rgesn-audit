@@ -195,7 +195,7 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   button.disabled = false;
-  status.textContent = "Audit terminé.";
+  status.textContent = audit.a_eu_lieu === false ? "L'audit n'a pas eu lieu : le terminal où tourne rgesn-audit ouvrir en donne la raison." : "Audit terminé.";
   show(audit);
   await listEarlier();
 });
