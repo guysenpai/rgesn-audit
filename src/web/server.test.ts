@@ -62,7 +62,7 @@ describe("the server, without a browser", () => {
     }
     // No other asset, and nothing from another origin.
     assert.equal((await send(web.url, "/favicon.ico")).status, 404);
-    assert.deepEqual([...page.body.matchAll(/(?:src|href)="([^"]*)"/g)].map(([, link]) => link), ["/app.css", "/app.js"]);
+    assert.deepEqual([...page.body.matchAll(/(?:src|href)="([^"#][^"]*)"/g)].map(([, link]) => link), ["/app.css", "/app.js"]); // a link within the page loads nothing
   });
 
   test("the address the page is opened at: 127.0.0.1 or localhost with the port, and nothing else", async () => {
@@ -270,6 +270,24 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
       assert.match(said, /n'a pas eu lieu/);
       assert.ok(!said.includes("Audit terminé"), said);
     } finally { await page.close(); }
+  });
+
+  test("at phone width, a link under the form jumps to the list, whose entries are at least 44 px tall", async () => {
+    const stored = join(temporary(), ".rgesn-audit");
+    replay({ jeu: "test/sets/witness", sortie: stored }); // a stored audit, without a browser
+    const own = await startWeb({ sortie: stored, port: 0 });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(own.url);
+      await page.locator("#precedents li").first().waitFor();
+      const link = page.locator("form + p a");
+      assert.equal(await link.textContent(), "Aller aux audits précédents");
+      await link.click();
+      assert.equal(await page.evaluate(() => location.hash), "#titre-precedents");
+      assert.ok(await page.getByRole("heading", { name: "Audits précédents" }).isVisible());
+      const heights = await page.locator("#precedents button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().height));
+      assert.ok(heights.length > 0 && heights.every((height) => height >= 44), heights.join(", "));
+    } finally { await page.close(); await own.close(); }
   });
 
   test("an audit already running, found on load or by a 409: the page says so, checks every two seconds, then refreshes the list", async () => {

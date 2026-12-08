@@ -19,6 +19,7 @@ export const PAGE = `<!doctype html>
 <input id="adresse" name="url" type="url" required autocomplete="url" placeholder="https://votre-site.example">
 <button type="submit">Auditer</button>
 </form>
+<p><a href="#titre-precedents">Aller aux audits précédents</a></p>
 <p id="etat" role="status" aria-live="polite"></p>
 <section id="resultat" aria-labelledby="titre-resultat" hidden>
 <h2 id="titre-resultat" tabindex="-1">Résultat de l'audit</h2>
@@ -80,7 +81,8 @@ pre code { padding: 0; background: none; }
 blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 4px solid var(--bord); color: var(--discret); }
 #precedents { list-style: none; padding: 0; }
 #precedents li { padding: .6rem 0; border-bottom: 1px solid var(--bord); }
-#precedents button { padding: 0; color: var(--accent); background: none; border: none; text-align: left; text-decoration: underline; }
+#precedents button { min-height: 44px; padding: .25rem 0; color: var(--accent); background: none; border: none; text-align: left; text-decoration: underline; }
+a { color: var(--accent); }
 #precedents p { margin: .2rem 0 0; color: var(--discret); font-size: .9rem; }
 `;
 
