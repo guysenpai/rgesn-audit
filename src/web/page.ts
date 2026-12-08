@@ -98,6 +98,7 @@ const status = document.getElementById("etat");
 const heading = document.getElementById("titre-resultat");
 const RUNNING = "Audit en cours : la page est visitée trois fois, ce qui prend de quelques secondes à une minute.";
 const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit ouvrir tourne-t-il encore dans le terminal ?";
+const SLOW = "L'audit prend plus de temps que prévu ; il continue. Le terminal où tourne rgesn-audit ouvrir peut dire pourquoi.";
 const BUSY = "Un audit est déjà en cours, lancé ailleurs : la page vérifie toutes les deux secondes s'il est terminé.";
 const BUSY_OVER = "L'audit qui était en cours est terminé : il est dans « Audits précédents ».";
 
@@ -190,15 +191,18 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   status.textContent = RUNNING;
   let audit;
+  const slow = setTimeout(() => { status.textContent = SLOW; }, 60000);
   try {
     audit = await call("/audits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: field.value }) });
   } catch (error) {
+    clearTimeout(slow);
     button.disabled = false;
     // Another audit runs: the page waits for it, the button disabled until it ends.
     if (error.status === 409) return waitForOther();
     status.textContent = error.message;
     return;
   }
+  clearTimeout(slow);
   button.disabled = false;
   status.textContent = audit.a_eu_lieu === false ? "L'audit n'a pas eu lieu : le terminal où tourne rgesn-audit ouvrir en donne la raison." : "Audit terminé.";
   show(audit);

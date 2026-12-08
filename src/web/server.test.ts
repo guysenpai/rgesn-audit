@@ -274,6 +274,22 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     } finally { await page.close(); }
   });
 
+  test("after a minute of waiting, the status line says the audit takes longer than expected, goes on, and that the terminal may say why", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.clock.install(); // the page's timers only: the audit runs in real time
+      await page.goto(web.url);
+      await page.getByLabel("Adresse de la page").fill(witness.url);
+      await page.getByLabel("Adresse de la page").press("Enter");
+      const status = page.getByRole("status");
+      await page.clock.fastForward("00:59");
+      assert.match((await status.textContent())!, /trois fois/);
+      await page.clock.fastForward("00:02");
+      assert.match((await status.textContent())!, /plus de temps que prévu.*continue.*terminal/);
+      await status.filter({ hasText: "Audit terminé." }).waitFor();
+    } finally { await page.close(); }
+  });
+
   test("the field is described by a hint under its label: the address starts with https:// or http://", async () => {
     const page = await browser.newPage();
     try {
