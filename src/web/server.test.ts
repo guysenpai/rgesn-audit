@@ -343,7 +343,7 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
       await page.goto(own.url);
       await status.filter({ hasText: "Un audit est déjà en cours" }).waitFor();
       assert.ok(await page.getByRole("button", { name: "Auditer" }).isDisabled());
-      await status.filter({ hasText: "il est dans « Audits précédents »" }).waitFor();
+      await status.filter({ hasText: "L'audit qui était en cours est terminé" }).waitFor();
       assert.equal(await entries.count(), 1);
       await first;
 
@@ -352,7 +352,7 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
       await page.getByLabel("Adresse de la page").press("Enter");
       await status.filter({ hasText: "Un audit est déjà en cours" }).waitFor();
       assert.ok(await page.getByRole("button", { name: "Auditer" }).isDisabled());
-      await status.filter({ hasText: "il est dans « Audits précédents »" }).waitFor();
+      await status.filter({ hasText: "L'audit qui était en cours est terminé" }).waitFor();
       assert.equal(await entries.count(), 2);
       assert.ok(!(await page.getByRole("button", { name: "Auditer" }).isDisabled()));
       await second;

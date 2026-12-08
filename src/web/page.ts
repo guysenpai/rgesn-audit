@@ -99,8 +99,8 @@ const heading = document.getElementById("titre-resultat");
 const RUNNING = "Audit en cours : la page est visitée trois fois, ce qui prend de quelques secondes à une minute.";
 const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit ouvrir tourne-t-il encore dans le terminal ?";
 const SLOW = "L'audit prend plus de temps que prévu ; il continue. Le terminal où tourne rgesn-audit ouvrir peut dire pourquoi.";
-const BUSY = "Un audit est déjà en cours, lancé ailleurs : la page vérifie toutes les deux secondes s'il est terminé.";
-const BUSY_OVER = "L'audit qui était en cours est terminé : il est dans « Audits précédents ».";
+const BUSY = "Un audit est déjà en cours : la page vérifie toutes les deux secondes s'il est terminé.";
+const BUSY_OVER = "L'audit qui était en cours est terminé.";
 
 /** The answer of the server, or an error that holds its sentence. */
 async function call(path, options) {
@@ -116,7 +116,7 @@ async function call(path, options) {
 }
 
 const hostsOf = (audit) => (audit.hotes === null ? "inconnus (le jeu de preuves n'est plus là)" : audit.hotes.join(", "));
-const pageOf = (audit) => (audit.adresse === null ? "non enregistrée" : audit.adresse);
+const pageOf = (audit) => (audit.adresse === null ? "adresse inconnue (la visite n'a rien enregistré)" : audit.adresse);
 // When the audit started, in the reader's local time; the day of the evaluation when its set is gone.
 const whenOf = (audit) => (audit.debut === null ? audit.date : new Date(audit.debut).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "medium" }));
 // The colour of a state repeats its words: conforme, non conforme, or another state.
