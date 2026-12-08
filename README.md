@@ -65,7 +65,7 @@ Le même audit se lance depuis une page web, que l'outil sert sur votre machine.
 npx rgesn-audit web
 ```
 
-La commande affiche l'adresse de la page, `http://127.0.0.1:8730`, et l'ouvre dans votre navigateur. Tapez l'adresse de la page à auditer, puis « Auditer » : l'audit prend de quelques secondes à une minute. La page montre ensuite les hôtes audités, un tableau des critères jugés avec leur état, puis le rapport. En dessous, « Audits précédents » liste les audits du dossier de résultats ; un clic en rouvre un.
+La commande affiche l'adresse de la page, `http://127.0.0.1:8730`, et l'ouvre dans votre navigateur. Tapez l'adresse de la page à auditer, puis « Auditer » : l'audit prend de quelques secondes à une minute. La page montre ensuite l'adresse auditée et l'heure, un tableau des critères jugés avec leur état, puis le rapport. En dessous, « Audits précédents » liste les audits du dossier de résultats, chacun avec son heure et son adresse ; un clic en rouvre un.
 
 Tout reste sur votre machine : la page n'est servie que sur `127.0.0.1`, et le serveur ne répond qu'à elle. Les résultats s'écrivent au même endroit qu'avec `audit` (voir « Où vont les résultats »), les déclarations se lisent dans le fichier `ecoconception.yaml` du dossier où vous lancez la commande, comme avec `--url`, et la raison d'une étape qui échoue s'affiche dans le terminal. Ctrl-C arrête la commande.
 
