@@ -31,6 +31,7 @@ export const PAGE = `<!doctype html>
 <thead><tr><th scope="col">Critère</th><th scope="col">Intitulé</th><th scope="col">État</th></tr></thead>
 <tbody id="criteres"></tbody>
 </table>
+<p>Un critère prend l'état de la pire de ses exigences. « non évalué » veut dire qu'il manque une mesure, ou une réponse de votre équipe : les réponses se déclarent dans <code>ecoconception.yaml</code>, dans le dossier où tourne la commande. Le rapport ci-dessous dit ce qui manque, exigence par exigence.</p>
 <div id="rapport"></div>
 </section>
 <section aria-labelledby="titre-precedents">

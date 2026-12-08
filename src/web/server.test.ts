@@ -53,6 +53,8 @@ describe("the server, without a browser", () => {
     const page = await send(web.url, "/");
     assert.deepEqual([page.status, page.headers["content-type"]], [200, "text/html; charset=utf-8"]);
     assert.match(page.body, /<label for="adresse">Adresse de la page<\/label>/);
+    // Under the criteria table, what « non évalué » waits for.
+    assert.match(page.body, /<\/table>\n<p>Un critère prend l'état de la pire de ses exigences\. « non évalué » [^<]*<code>ecoconception\.yaml<\/code>[^<]*exigence par exigence[^<]*<\/p>/);
     assert.match(page.body, /<form [^>]*>[^]*<input id="adresse"[^]*<button type="submit">Auditer<\/button>[^]*<\/form>/);
     assertSafeHeaders(page, "/");
     for (const [path, type] of [["/app.css", "text/css; charset=utf-8"], ["/app.js", "text/javascript; charset=utf-8"]]) {
