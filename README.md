@@ -2,7 +2,7 @@
 
 rgesn-audit vérifie un site web au regard du RGESN 2024, le référentiel général d'écoconception de services numériques (78 critères). Il ouvre votre site dans le navigateur Chromium, garde ce qu'il y observe (les requêtes, les serveurs qui répondent) et y ajoute les réponses que votre équipe déclare. Il en tire un verdict par critère et un rapport qui dit, pour chaque défaut, comment le corriger.
 
-Aujourd'hui, il juge 4 critères sur 78 : 1.3 (un référent écoconception), 3.3 (les protocoles : IPv6, HTTPS, TLS 1.3), 6.2 (le cache du navigateur) et 6.3 (la compression). Le rapport liste les 74 autres, qu'il ne sait pas encore juger.
+Aujourd'hui, il juge 4 critères sur 78 : 1.3 (un référent écoconception), 3.3 (les protocoles : IPv6, HTTPS, TLS 1.3), 6.2 (le cache du navigateur) et 6.3 (la compression). Le rapport liste les 74 autres, qu'il ne sait pas encore juger. [Le tri des 78 critères](docs/tri-des-criteres.md) dit, pour chacun, d'où vient la preuve : la page, le projet ou la déclaration de l'équipe.
 
 ## Installer dans votre projet
 
