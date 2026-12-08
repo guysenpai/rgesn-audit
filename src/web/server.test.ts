@@ -169,9 +169,11 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
     assert.deepEqual([answer.status, answer.headers["content-type"]], [200, "application/json; charset=utf-8"]);
     assertSafeHeaders(answer, "POST /audits");
     const done = JSON.parse(answer.body);
-    assert.deepEqual(Object.keys(done), ["id", "date", "hotes", "a_eu_lieu", "criteres", "html"]);
+    assert.deepEqual(Object.keys(done), ["id", "date", "debut", "adresse", "hotes", "a_eu_lieu", "criteres", "html"]);
     assert.match(done.id, /^[0-9a-f]{64}$/);
     assert.match(done.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(done.debut, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.equal(done.adresse, `${witness.url}/`); // the first document of the visit, as the set holds it
     assert.deepEqual([done.hotes, done.a_eu_lieu], [["127.0.0.1"], true]);
     assert.deepEqual(done.criteres, IDS.map((id, index) => ({ id, titre: TITLES[index], etat: STATES[index] })));
     for (const section of ["<h2>rgesn-audit — rapport d&#39;audit</h2>", "<h3>Mesures</h3>", "<h3>Indicateurs</h3>", "<h3>Critères</h3>", "<h4>6.3 — "]) assert.ok(done.html.includes(section), section);
@@ -179,12 +181,14 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
     const error = t.mock.method(console, "error", () => {}); // the step that fails says why on the console, as auditer does
     const missing = JSON.parse((await post(web.url, { url: `${witness.url}/inconnu` })).body);
     assert.equal(missing.a_eu_lieu, false);
+    assert.equal(missing.adresse, null); // a failed step keeps no request
+    assert.ok(missing.debut > done.debut);
     assert.ok(error.mock.calls.some((call) => String(call.arguments[0]).includes("the page answered 404")));
     error.mock.restore();
 
     const list = JSON.parse((await send(web.url, "/audits")).body);
     assert.deepEqual(list.map((entry: { id: string }) => entry.id), [missing.id, done.id]);
-    assert.deepEqual(list[1], { id: done.id, date: done.date, hotes: ["127.0.0.1"], a_eu_lieu: true, criteres: done.criteres });
+    assert.deepEqual(list[1], { id: done.id, date: done.date, debut: done.debut, adresse: done.adresse, hotes: ["127.0.0.1"], a_eu_lieu: true, criteres: done.criteres });
     assert.deepEqual(JSON.parse((await send(web.url, `/audits/${done.id}`)).body), done);
   });
 });
@@ -221,7 +225,7 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     assert.deepEqual(await rows(), IDS.map((id, index) => [id, TITLES[index], STATES[index]]));
     assert.ok(await heading.evaluate((element) => element === document.activeElement));
     assert.ok(!(await button.isDisabled()));
-    assert.match((await page.locator("#resume").textContent())!, /127\.0\.0\.1/);
+    assert.ok((await page.locator("#resume").textContent())!.includes(`Page auditée : ${witness.url}/`));
     assert.ok(await page.locator("#non-lieu").isHidden());
     for (const name of ["rgesn-audit — rapport d'audit", "Mesures", "Indicateurs", "Critères"]) assert.ok(await page.locator("#rapport").getByRole("heading", { name, exact: true }).isVisible(), name);
     const earlier = page.locator("#precedents li");
@@ -229,10 +233,18 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     assert.equal(await earlier.count(), 1);
     assert.match((await earlier.first().textContent())!, /127\.0\.0\.1[^]*1\.3 non évalué[^]*3\.3 non conforme \(mesure\)[^]*6\.2 non évalué[^]*6\.3 conforme \(mesure\)/);
 
+    // A second audit of another page: the two entries differ, each by its time and its address.
+    await field.fill(`${witness.url}/static/app.css`);
+    await field.press("Enter");
+    await earlier.nth(1).waitFor();
+    const names = await page.locator("#precedents button").allTextContents();
+    assert.equal(new Set(names).size, 2, names.join(" | "));
+    assert.ok(names[0]!.endsWith(`${witness.url}/static/app.css`) && names[1]!.endsWith(`${witness.url}/`), names.join(" | "));
+
     // A new visit: the result is empty until an earlier audit is chosen, with the keyboard.
     await page.reload();
     assert.ok(await heading.isHidden());
-    await page.locator("#precedents button").first().focus();
+    await page.locator("#precedents button").last().focus();
     await page.keyboard.press("Enter");
     await heading.waitFor();
     assert.deepEqual(await rows(), IDS.map((id, index) => [id, TITLES[index], STATES[index]]));

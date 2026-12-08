@@ -6,9 +6,12 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { audit, tookPlace } from "../audit.ts";
+import { ofType } from "../checks/network.ts";
 import type { Evaluation } from "../engine/types.ts";
 import { compareText, hexOf } from "../evidence/canonical.ts";
+import { type EvidenceSet, REFERENCE_PROFILE } from "../evidence/records.ts";
 import { readSet } from "../evidence/store.ts";
+import { reseauRequete } from "../evidence/types.ts";
 import { isHttpUrl } from "../journey/config.ts";
 import { loadReferential } from "../referential/load.ts";
 import { stateLabel } from "../report/markdown.ts";
@@ -25,8 +28,11 @@ const ASSETS = new Map([
 const MAX_BODY = 4096; // an address, in a JSON object
 const AUDIT_PATH = /^\/audits\/([0-9a-f]{64})$/; // the name of an evaluation's files: nothing else reaches the disk
 
-/** What the page shows of an audit; the hosts and whether it took place are null when its set is no longer there. */
-type Summary = { id: string; date: string; hotes: string[] | null; a_eu_lieu: boolean | null; criteres: { id: string; titre: string; etat: string }[] };
+/** What the page shows of an audit; what comes from its set (start, address, hosts, whether it took place) is null when the set is no longer there. */
+type Summary = {
+  id: string; date: string; debut: string | null; adresse: string | null; hotes: string[] | null; a_eu_lieu: boolean | null;
+  criteres: { id: string; titre: string; etat: string }[];
+};
 
 function send(response: ServerResponse, status: number, type: string, body: string): void {
   response.writeHead(status, { ...SECURITY_HEADERS, "content-type": type }).end(body);
@@ -43,6 +49,17 @@ async function readBody(request: IncomingMessage): Promise<string | null> {
     if (size <= MAX_BODY) chunks.push(chunk);
   }
   return size > MAX_BODY ? null : Buffer.concat(chunks).toString("utf8");
+}
+
+/** The page audited: the masked address of the first document the cold profile loaded in the first step, as the set holds it; null if it holds none. */
+function addressOf({ plan, preuves }: EvidenceSet): string | null {
+  const journey = plan.parcours[0];
+  const step = journey?.etapes[0];
+  const [first] = ofType(preuves, reseauRequete.type)
+    .filter(({ coord, perimetre, charge }) => coord.profil === REFERENCE_PROFILE && perimetre.niveau === "ressource" && perimetre.parcours === journey?.id
+      && perimetre.etape === step?.id && charge.type_ressource === "Document")
+    .sort((a, b) => (a.coord.iteration ?? 0) - (b.coord.iteration ?? 0) || a.coord.seq - b.coord.seq);
+  return typeof first?.charge.url === "string" ? first.charge.url : null;
 }
 
 function fail(message: string): never {
@@ -73,6 +90,8 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
     const jeu = existsSync(set) ? readSet(set).jeu : null;
     return {
       id, date: evaluation.entrees.date_evaluation,
+      debut: jeu?.contextes[0]?.debut ?? null,
+      adresse: jeu === null ? null : addressOf(jeu),
       hotes: jeu === null ? null : jeu.contextes.flatMap(({ configuration }) => configuration.hotes_controles),
       a_eu_lieu: jeu === null ? null : tookPlace(jeu),
       criteres: evaluation.criteres.filter(({ exigences }) => exigences.length > 0).map((criterion) => ({ id: criterion.id, titre: titleOf(criterion.id), etat: stateLabel(criterion) })),

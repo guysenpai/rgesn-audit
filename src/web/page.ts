@@ -108,6 +108,9 @@ async function call(path, options) {
 }
 
 const hostsOf = (audit) => (audit.hotes === null ? "inconnus (le jeu de preuves n'est plus là)" : audit.hotes.join(", "));
+const pageOf = (audit) => (audit.adresse === null ? "non enregistrée" : audit.adresse);
+// When the audit started, in the reader's local time; the day of the evaluation when its set is gone.
+const whenOf = (audit) => (audit.debut === null ? audit.date : new Date(audit.debut).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "medium" }));
 // The colour of a state repeats its words: conforme, non conforme, or another state.
 const kindOf = (etat) => (etat.startsWith("non conforme") ? "non-conforme" : etat.startsWith("conforme") ? "conforme" : "autre");
 
@@ -119,7 +122,7 @@ function cell(text, kind) {
 }
 
 function show(audit) {
-  document.getElementById("resume").textContent = "Hôtes audités : " + hostsOf(audit) + ". Date d'évaluation : " + audit.date + ".";
+  document.getElementById("resume").textContent = "Page auditée : " + pageOf(audit) + ", le " + whenOf(audit) + ". Hôtes audités : " + hostsOf(audit) + ".";
   document.getElementById("non-lieu").hidden = audit.a_eu_lieu !== false;
   document.getElementById("criteres").replaceChildren(...audit.criteres.map((critere) => {
     const row = document.createElement("tr");
@@ -145,7 +148,7 @@ async function listEarlier() {
     const items = (await call("/audits")).map((audit) => {
       const choice = document.createElement("button");
       choice.type = "button";
-      choice.textContent = audit.date + " — " + hostsOf(audit);
+      choice.textContent = whenOf(audit) + " — " + pageOf(audit);
       choice.addEventListener("click", () => showEarlier(audit.id));
       const states = document.createElement("p");
       states.textContent = audit.criteres.map((critere) => critere.id + " " + critere.etat).join(" · ");
