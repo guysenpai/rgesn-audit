@@ -93,6 +93,8 @@ const status = document.getElementById("etat");
 const heading = document.getElementById("titre-resultat");
 const RUNNING = "Audit en cours : la page est visitée trois fois, ce qui prend de quelques secondes à une minute.";
 const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit ouvrir tourne-t-il encore dans le terminal ?";
+const BUSY = "Un audit est déjà en cours, lancé ailleurs : la page vérifie toutes les deux secondes s'il est terminé.";
+const BUSY_OVER = "L'audit qui était en cours est terminé : il est dans « Audits précédents ».";
 
 /** The answer of the server, or an error that holds its sentence. */
 async function call(path, options) {
@@ -103,7 +105,7 @@ async function call(path, options) {
     throw new Error(UNREACHABLE);
   }
   const body = await response.json().catch(() => ({ erreur: UNREACHABLE }));
-  if (!response.ok) throw new Error(body.erreur);
+  if (!response.ok) throw Object.assign(new Error(body.erreur), { status: response.status });
   return body;
 }
 
@@ -163,21 +165,41 @@ async function listEarlier() {
   }
 }
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
+/** An audit this page did not start (another tab, a reload): said, checked every two seconds, then the list refreshed. */
+async function waitForOther() {
   button.disabled = true;
-  status.textContent = RUNNING;
+  status.textContent = BUSY;
   try {
-    const audit = await call("/audits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: field.value }) });
-    status.textContent = "Audit terminé.";
-    show(audit);
+    while ((await call("/audits/en-cours")).en_cours) await new Promise((resolve) => setTimeout(resolve, 2000));
+    await listEarlier();
+    status.textContent = BUSY_OVER;
   } catch (error) {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  button.disabled = true;
+  status.textContent = RUNNING;
+  let audit;
+  try {
+    audit = await call("/audits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: field.value }) });
+  } catch (error) {
+    button.disabled = false;
+    // Another audit runs: the page waits for it, the button disabled until it ends.
+    if (error.status === 409) return waitForOther();
+    status.textContent = error.message;
+    return;
+  }
+  button.disabled = false;
+  status.textContent = "Audit terminé.";
+  show(audit);
   await listEarlier();
 });
 
 listEarlier();
+call("/audits/en-cours").then(({ en_cours }) => (en_cours ? waitForOther() : undefined), (error) => { status.textContent = error.message; });
 `;

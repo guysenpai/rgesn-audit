@@ -135,9 +135,10 @@ describe("the server, without a browser", () => {
     assert.equal(error.mock.callCount(), 1);
     assert.ok(String(error.mock.calls[0]!.arguments[0]).includes(broken), String(error.mock.calls[0]!.arguments[0]));
   });
-  test("with nothing audited yet, the list of audits is empty", async () => {
+  test("with nothing audited yet, the list of audits is empty, and no audit is running", async () => {
     const list = await send(web.url, "/audits");
     assert.deepEqual([list.status, list.headers["content-type"], JSON.parse(list.body)], [200, "application/json; charset=utf-8", []]);
+    assert.deepEqual(JSON.parse((await send(web.url, "/audits/en-cours")).body), { en_cours: false });
     assert.ok(!existsSync(sortie));
   });
 });
@@ -164,8 +165,10 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
     const second = await post(web.url, { url: witness.url });
     assert.equal(second.status, 409);
     assert.match(JSON.parse(second.body).erreur, /^Un audit est déjà en cours/);
+    assert.deepEqual(JSON.parse((await send(web.url, "/audits/en-cours")).body), { en_cours: true });
 
     const answer = await first;
+    assert.deepEqual(JSON.parse((await send(web.url, "/audits/en-cours")).body), { en_cours: false });
     assert.deepEqual([answer.status, answer.headers["content-type"]], [200, "application/json; charset=utf-8"]);
     assertSafeHeaders(answer, "POST /audits");
     const done = JSON.parse(answer.body);
@@ -253,6 +256,46 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     assert.deepEqual(errors, []);
     assert.deepEqual(foreign, []);
     await page.close();
+  });
+
+  test("an audit already running, found on load or by a 409: the page says so, checks every two seconds, then refreshes the list", async () => {
+    const own = await startWeb({ sortie: join(temporary(), ".rgesn-audit"), port: 0 });
+    const page = await browser.newPage();
+    /** An audit started by another client; resolved once the server says it runs. */
+    async function elsewhere(): Promise<{ done: Promise<Answer> }> {
+      let ended = false;
+      const done = post(own.url, { url: witness.url }).finally(() => { ended = true; });
+      while (!JSON.parse((await send(own.url, "/audits/en-cours")).body).en_cours) {
+        if (ended) assert.fail(`the audit ended before the server said it runs: ${JSON.stringify(await done)}`);
+        await sleep(20);
+      }
+      return { done };
+    }
+    try {
+      const status = page.getByRole("status");
+      const entries = page.locator("#precedents li");
+      const running = elsewhere();
+      const { done: first } = await running;
+      await page.goto(own.url);
+      await status.filter({ hasText: "Un audit est déjà en cours" }).waitFor();
+      assert.ok(await page.getByRole("button", { name: "Auditer" }).isDisabled());
+      await status.filter({ hasText: "il est dans « Audits précédents »" }).waitFor();
+      assert.equal(await entries.count(), 1);
+      await first;
+
+      const { done: second } = await elsewhere();
+      await page.getByLabel("Adresse de la page").fill(witness.url);
+      await page.getByLabel("Adresse de la page").press("Enter");
+      await status.filter({ hasText: "Un audit est déjà en cours" }).waitFor();
+      assert.ok(await page.getByRole("button", { name: "Auditer" }).isDisabled());
+      await status.filter({ hasText: "il est dans « Audits précédents »" }).waitFor();
+      assert.equal(await entries.count(), 2);
+      assert.ok(!(await page.getByRole("button", { name: "Auditer" }).isDisabled()));
+      await second;
+    } finally {
+      await page.close();
+      await own.close();
+    }
   });
 });
 

@@ -143,6 +143,7 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
       const asset = ASSETS.get(path);
       if (asset !== undefined) return send(response, 200, asset.type, asset.body);
       if (path === "/audits") return answer(response, list());
+      if (path === "/audits/en-cours") return answer(response, { en_cours: running }); // for a page that finds an audit it did not start
       const id = AUDIT_PATH.exec(path)?.[1];
       if (id !== undefined && existsSync(join(evaluations, `${id}.json`))) return answer(response, auditOf(id));
       if (id !== undefined) return refuse(response, 404, "Cet audit n'existe pas, ou plus.");
