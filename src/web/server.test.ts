@@ -137,9 +137,13 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
   after(async () => { await web.close(); await witness.close(); });
 
   test("an audit on request, one at a time; then listed, most recent first, and read back by its id; a page that answers 404 did not take place", async (t) => {
-    const first = post(web.url, { url: witness.url });
-    // The set's directory appears once the audit runs: a second request then finds it busy.
-    while (!existsSync(join(sortie, "jeux"))) await sleep(20);
+    let ended = false;
+    const first = post(web.url, { url: witness.url }).finally(() => { ended = true; });
+    // The set's directory appears once the audit runs: a second request then finds it busy. An audit that ends without it ends the wait.
+    while (!existsSync(join(sortie, "jeux"))) {
+      if (ended) assert.fail(`the first audit ended before its set's directory appeared: ${JSON.stringify(await first)}`);
+      await sleep(20);
+    }
     const second = await post(web.url, { url: witness.url });
     assert.equal(second.status, 409);
     assert.match(JSON.parse(second.body).erreur, /^Un audit est déjà en cours/);
