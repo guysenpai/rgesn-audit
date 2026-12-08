@@ -1,0 +1,43 @@
+version: 1
+reponses:
+  - exigence: "1.3/referent-identifie"
+    decision: conforme
+    justification: "Une référente écoconception est nommée dans l'équipe produit."
+    par: "équipe produit"
+    le: 2026-11-20
+    expire_le: 2027-11-20
+  - exigence: "1.3/contact-publie"
+    decision: conforme
+    justification: "Le contact figure dans la déclaration d'écoconception."
+    publication: "Contact écoconception : ecoconception@temoin.test"
+    par: "équipe produit"
+    le: 2026-11-20
+    expire_le: 2027-11-20
+  # Échue : l'exigence repasse « à confirmer ».
+  - exigence: "3.3/adequation-protocoles"
+    decision: conforme
+    justification: "HTTP/1.1 suffit pour le trafic de l'application."
+    par: "équipe infra"
+    le: 2025-06-30
+    expire_le: 2026-06-30
+  - exigence: "3.3/protocoles-documentes"
+    decision: conforme
+    justification: "Les protocoles sont listés dans la déclaration."
+    publication: "Protocoles utilisés : HTTP/1.1 sans TLS, IPv4 uniquement."
+    par: "équipe infra"
+    le: 2026-11-20
+    expire_le: 2027-11-20
+  - exigence: "6.2/strategie-cache-documentee"
+    decision: conforme
+    justification: "La stratégie de cache est décrite dans la déclaration."
+    publication: "Scripts et styles : cache d'une heure ou revalidation. Réponses d'API : pas de cache."
+    par: "équipe produit"
+    le: 2026-11-20
+    expire_le: 2027-11-20
+  # Contradiction voulue : la mesure montre deux réponses non compressées.
+  - exigence: "6.3/compression-texte"
+    decision: conforme
+    justification: "La compression est activée sur le serveur."
+    par: "équipe infra"
+    le: 2026-11-20
+    expire_le: 2027-11-20

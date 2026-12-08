@@ -51,3 +51,25 @@ test("rejects a threshold name used twice, a malformed retired id and an empty p
   assert.doesNotMatch(errors, /6\.3\/ancien/);
   assert.match(errors, /profils/);
 });
+test("rejects a check listed twice in a requirement", () => {
+  const twice = { ...req, checks: ["compression-texte@1", "https@1", "compression-texte@1"] };
+  const errors = validateMapping({ ...base, exigences: { "6.3": [twice] } }, IDS);
+  assert.deepEqual(errors, ["exigences.6.3[0] (6.3/compression-texte): checks: compression-texte@1 is listed twice"]);
+});
+
+// T15 is a rule of the mapping, checked where the mapping enters.
+test("a requirement of maille service cannot cite a check", () => {
+  const service = { ...req, maille: "service", checks: ["https@1", "ipv6@1"] };
+  assert.deepEqual(validateMapping({ ...base, exigences: { "6.3": [service] } }, IDS),
+    ["exigences.6.3[0] (6.3/compression-texte): checks: a requirement of maille service cannot cite a check (https@1, ipv6@1)"]);
+  assert.deepEqual(validateMapping({ ...base, exigences: { "6.3": [{ ...service, checks: [] }] } }, IDS), []);
+});
+test("an excerpt, a threshold or a requirement that is not an object is named, and an interpreted threshold needs its justification", () => {
+  const errors = validateMapping({ ...base, exigences: { "6.3": [{ ...req, citations: ["texte"], seuils: [5, { nom: "s", nature: "interprete" }] }, "6.3/autre"] } }, IDS);
+  assert.deepEqual(errors, [
+    "exigences.6.3[0] (6.3/compression-texte): citations[0]: expected { section, texte }",
+    "exigences.6.3[0] (6.3/compression-texte): seuils[0]: expected an object",
+    'exigences.6.3[0] (6.3/compression-texte): seuils[1]: nature "interprete" requires a justification',
+    "exigences.6.3[1]: expected an object",
+  ]);
+});

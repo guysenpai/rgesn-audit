@@ -90,6 +90,14 @@ function checkRequirement(value: unknown, location: string, errors: Errors): voi
     });
   }
   if (!isStringArray(value.checks)) errors.push(`${path}: checks: expected a list of strings`);
+  else {
+    const checks = value.checks;
+    checks.forEach((id, index) => {
+      if (checks.indexOf(id) !== index) errors.push(`${path}: checks: ${id} is listed twice`);
+    });
+    // T15: a requirement of the whole service is not measured cell by cell, so no check may be cited for it.
+    if (value.maille === "service" && checks.length > 0) errors.push(`${path}: checks: a requirement of maille service cannot cite a check (${checks.join(", ")})`);
+  }
   if (value.profils !== undefined && (!isStringArray(value.profils) || value.profils.some((profile) => profile.trim() === ""))) {
     errors.push(`${path}: profils: expected a list of non-empty strings`);
   }

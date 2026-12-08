@@ -1,4 +1,4 @@
-# ADR-000 — Périmètre et principes fondateurs de Constat
+# ADR-000 — Périmètre et principes fondateurs de rgesn-audit
 
 - **Statut** : accepté
 - **Date** : 2026-11-25
@@ -6,20 +6,20 @@
 
 ## Contexte
 
-Constat (nom de travail) est un outil qui audite une application web déployée au regard du RGESN 2024 (78 critères, 9 familles) et indique la marche à suivre pour se mettre en conformité.
+rgesn-audit est un outil qui audite une application web déployée au regard du RGESN 2024 (78 critères, 9 familles) et indique la marche à suivre pour se mettre en conformité.
 
 Les outils existants se rangent en deux familles :
 
 - **Mesure** (EcoIndex, GreenIT-Analysis, Lighthouse, EcoSonar). Ils produisent des métriques de page, pas des verdicts par critère RGESN, et segmentent mal les parcours d'une SPA.
 - **Questionnaire** (NumEcoDiag, tableur officiel, lcocault/rgesn). Ils sont purement déclaratifs.
 
-Ce que Constat apporte : relier une preuve mesurée sur un parcours SPA authentifié à une exigence RGESN, puis à un verdict et à une remédiation localisée, le tout en CI.
+Ce que rgesn-audit apporte : relier une preuve mesurée sur un parcours SPA authentifié à une exigence RGESN, puis à un verdict et à une remédiation localisée, le tout en CI.
 
 ## Décisions
 
 ### D1 — Finalité : un moteur de preuves, pas un score automatique
 
-**Décision.** Pour chaque critère, Constat produit un verdict, les preuves qui le fondent, une remédiation et la déclaration d'écoconception.
+**Décision.** Pour chaque critère, rgesn-audit produit un verdict, les preuves qui le fondent, une remédiation et la déclaration d'écoconception.
 
 **Pourquoi.** Seule une minorité des exigences du RGESN peut être tranchée en observant l'application de l'extérieur : même le critère 3.3, très technique, contient une exigence déclarative. Le décompte exact sera fait par exigence au sujet 2. Par ailleurs :
 - le référentiel considère qu'un critère partiellement validé n'est pas validé ;
@@ -158,7 +158,7 @@ En mode externe, si l'application n'expose pas d'identifiant de build, aucune pr
 | 3 | la fonction |
 | 4 | la cause fonctionnelle |
 
-  Constat produit au plus le niveau 3. Le niveau 4 n'est jamais déduit automatiquement.
+  rgesn-audit produit au plus le niveau 3. Le niveau 4 n'est jamais déduit automatiquement.
 - **Initiateur.** On retient le premier frame applicatif de la pile d'appels, hors `node_modules` et hors framework. Il est présenté comme « initiateur applicatif », pas comme la cause du problème.
 - **Critère 6.5.** Il porte sur les ressources inutilisées « pour chaque fonctionnalité ». Du code chargé mais inutilisé dans une étape est donc concerné, même s'il sert ailleurs. La remédiation proposée est le chargement différé, pas la suppression.
 - La localisation par source maps fait partie de la V1.
@@ -250,7 +250,7 @@ Une nouvelle mesure de référence (re-baseline) est toujours un événement exp
 ### D17 — Distribution, confidentialité, masquage
 
 **Décision.**
-- Constat est une CLI qui s'exécute dans la CI de l'équipe. Le code source n'en sort jamais. Seules les preuves marquées exportables peuvent être exportées, ce qui exclut les chemins de fichiers et les noms de fonctions.
+- rgesn-audit est une CLI qui s'exécute dans la CI de l'équipe. Le code source n'en sort jamais. Seules les preuves marquées exportables peuvent être exportées, ce qui exclut les chemins de fichiers et les noms de fonctions.
 - Le masquage est assuré par le noyau dès la V1. Il a lieu une seule fois, avant la première écriture. L'export et l'envoi à un LLM ne font que filtrer des preuves déjà masquées :
   - seuls les en-têtes d'une liste blanche sont conservés ; les en-têtes d'authentification et les cookies n'y figurent jamais ;
   - les valeurs des paramètres d'URL et les segments de chemin de forme identifiant sont masqués par défaut ; une liste blanche permet d'en laisser en clair ;
@@ -274,7 +274,7 @@ Une nouvelle mesure de référence (re-baseline) est toujours un événement exp
 | Schéma de preuve | `evidence/vN` | Un champ optionnel ajouté ne change pas la version. Une rupture fait passer à vN+1, avec une migration des anciennes preuves (sans elle, D18 ne fonctionne plus) |
 | `ecoconception.yaml` | champ `version: N` | Une rupture fait passer à N+1, avec une commande de migration |
 
-- **Garde-fou.** En rejouant des preuves de test, la CI de Constat échoue si le résultat d'un check change alors que sa version n'a pas changé.
+- **Garde-fou.** En rejouant des preuves de test, la CI de rgesn-audit échoue si le résultat d'un check change alors que sa version n'a pas changé.
 - **Traçabilité.** Chaque verdict enregistre : version du référentiel, `mapping_rev`, version du check, version du schéma de preuve, version du collecteur, digest de l'image.
 - **Calendrier.**
   - `0.x` pendant la tranche verticale.
@@ -344,9 +344,9 @@ Il est accompagné d'un prompt de lancement court.
 | Limites effectives dans l'empreinte | 3, 7 | Lire depuis l'intérieur du conteneur les limites réellement appliquées (`cpu.max`, `memory.max`, taille de `/dev/shm`), ne jamais se fier aux options passées au lancement. |
 | Comparabilité des métriques | 3, 7 | Les métriques indépendantes de l'hôte sont comparables si le digest est le même. Les métriques CPU ne sont comparables que si l'empreinte d'environnement est aussi la même ; sinon elles sont signalées, sans bloquer. |
 | Mode externe renforcé (sites tiers non fiables) | 9 | En `1.x`, après la V1. |
-| Signature des preuves | — | À reconsidérer si Constat sert à des audits menés par des tiers. |
+| Signature des preuves | — | À reconsidérer si rgesn-audit sert à des audits menés par des tiers. |
 | Incohérence de numérotation dans le PDF | 2 | « Notifications » est numéroté 4.3 dans la liste par priorité et 4.13 dans sa fiche. Construire les données à partir des fiches. |
-| Nom définitif | 8 | `constat` est libre sur npm et n'a pas d'homonyme RGESN sur GitHub (vérifié le 2026-11-25). |
+| Nom définitif | 8 | `rgesn-audit`, le nom du dépôt, retenu le 2026-12-07 à la place du nom de travail « Constat ». Sa disponibilité sur npm reste à vérifier avant toute publication. |
 
 ## Sources consultées
 
