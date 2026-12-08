@@ -73,6 +73,20 @@ test("a conforme criterion stays short, and shows what is to be published", () =
   assert.ok(section.includes("À publier dans la déclaration : ecoconception@exemple.fr"));
   assert.ok(!section.includes("Remédiation") && !section.includes("Mise en œuvre"));
 });
+test("a declared publication is printed on one line: its line breaks cannot open a code block or a table", () => {
+  const cases: [string, string][] = [
+    ["Contact :\n```\nfin", "À publier dans la déclaration : Contact : ``` fin"],
+    ["Contact\n\n| a | b |\n|---|---|\n| c | d |", "À publier dans la déclaration : Contact | a | b | |---|---| | c | d |"],
+  ];
+  for (const [publication, line] of cases) {
+    const s = makeSet(); s.relevesOk();
+    s.declaration("declaration.reponse", { exigence: "1.3/referent-identifie" }, "2027-01-01");
+    s.declaration("declaration.reponse", { exigence: "1.3/contact-publie", publication }, "2027-01-01");
+    const { text } = render(s);
+    assert.ok(text.includes(`\n\n${line}\n\n`), text);
+    assert.ok(!text.includes("\n```\nfin") && !text.includes("\n|---|---|\n"), text);
+  }
+});
 test("criteria not yet split are listed once", () => {
   const { text } = report();
   assert.match(text, /## Critères pas encore découpés\n\n74 critères ne sont pas encore découpés en exigences\. Ils comptent comme applicables non validés : 1\.1, 1\.2, 1\.4, /);

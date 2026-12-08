@@ -216,7 +216,8 @@ function requirementBlocks(result: RequirementResult, requirement: Requirement, 
   if (bullets.length > 0) blocks.push(bullets.join("\n"));
 
   const publication = publicationOf(result, context);
-  if (publication !== undefined) blocks.push(`À publier dans la déclaration : ${publication}`);
+  // A declared text is folded onto one line: its line breaks would otherwise open a block of code or a table in the report.
+  if (publication !== undefined) blocks.push(`À publier dans la déclaration : ${publication.replace(/\s+/g, " ")}`);
   if (needsHelp(result)) {
     const codes = [...new Set([...shown.flatMap(({ motifs }) => motifs), ...result.motifs_proposition].map(({ code }) => code))].sort(compareText);
     if (codes.length > 0) blocks.push(`**Remédiation.** ${codes.map((code) => motifText(code).remediation).join(" ")}`);
