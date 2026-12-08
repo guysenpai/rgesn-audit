@@ -183,7 +183,7 @@ describe("the server, with the browser, against the witness", { skip: SKIP_BROWS
     assert.deepEqual(done.criteres, IDS.map((id, index) => ({ id, titre: TITLES[index], etat: STATES[index] })));
     for (const section of ["<h2>rgesn-audit — rapport d&#39;audit</h2>", "<h3>Mesures</h3>", "<h3>Indicateurs</h3>", "<h3>Critères</h3>", "<h4>6.3 — "]) assert.ok(done.html.includes(section), section);
 
-    const error = t.mock.method(console, "error", () => {}); // the step that fails says why on the console, as auditer does
+    const error = t.mock.method(console, "error", () => {}); // the step that fails says why on the console, as audit does
     const missing = JSON.parse((await post(web.url, { url: `${witness.url}/inconnu` })).body);
     assert.equal(missing.a_eu_lieu, false);
     assert.equal(missing.adresse, null); // a failed step keeps no request
@@ -364,8 +364,8 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
 });
 
 /** The command as a person starts it, from the sources, in a directory of its own. */
-function ouvrir(...args: string[]) {
-  const child: ChildProcessWithoutNullStreams = spawn(process.execPath, [resolve("src/rgesn-audit.ts"), "ouvrir", "--sans-ouvrir", ...args], { cwd: temporary(), timeout: CHILD_MS });
+function runWeb(...args: string[]) {
+  const child: ChildProcessWithoutNullStreams = spawn(process.execPath, [resolve("src/rgesn-audit.ts"), "web", "--no-open", ...args], { cwd: temporary(), timeout: CHILD_MS });
   let out = "", err = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => { out += chunk; });
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => { err += chunk; });
@@ -377,15 +377,15 @@ function ouvrir(...args: string[]) {
   return { child, address, exited, output: () => ({ out, err }) };
 }
 
-describe("the command ouvrir", { timeout: 3 * CHILD_MS }, () => {
+describe("the command web", { timeout: 3 * CHILD_MS }, () => {
   test("it prints the address, which answers; a second one on the same port says so in one line and returns 1; Ctrl-C ends the first with 0", async () => {
-    const first = ouvrir("--port", "0");
+    const first = runWeb("--port", "0");
     try {
       const url = await first.address;
       assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.equal((await fetch(url)).status, 200);
       const port = new URL(url).port;
-      const second = spawnSync(process.execPath, [resolve("src/rgesn-audit.ts"), "ouvrir", "--sans-ouvrir", "--port", port], { cwd: temporary(), encoding: "utf8", timeout: CHILD_MS });
+      const second = spawnSync(process.execPath, [resolve("src/rgesn-audit.ts"), "web", "--no-open", "--port", port], { cwd: temporary(), encoding: "utf8", timeout: CHILD_MS });
       assert.deepEqual([second.status, second.stdout], [1, ""], String(second.error));
       assert.equal(second.stderr, `port ${port} is already taken: choose another one with --port <port>\n`);
     } finally {

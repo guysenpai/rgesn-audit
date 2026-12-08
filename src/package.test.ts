@@ -34,14 +34,14 @@ test("the build starts from an empty dist", () => {
 test("the compiled command replays a set from any folder, its data and its version found, and prints what the sources print", { timeout: 3 * CHILD_MS }, () => {
   assert.ok(readFileSync("dist/rgesn-audit.js", "utf8").startsWith("#!/usr/bin/env node\n"));
   const elsewhere = temporary();
-  const rejouer = (entry: string) => spawnSync(process.execPath, [resolve(entry), "rejouer", "--jeu", resolve("test/sets/witness"), "--sortie", elsewhere],
+  const replayWith = (entry: string) => spawnSync(process.execPath, [resolve(entry), "replay", "--set", resolve("test/sets/witness"), "--out", elsewhere],
     { cwd: elsewhere, encoding: "utf8", timeout: CHILD_MS });
-  const compiled = rejouer("dist/rgesn-audit.js");
+  const compiled = replayWith("dist/rgesn-audit.js");
   assert.deepEqual([compiled.status, compiled.stderr], [0, ""], String(compiled.error));
   const lines = compiled.stdout.trimEnd().split("\n");
   assert.deepEqual(lines.map((line) => line.split("  ")[0]).slice(0, 4), ["1.3", "3.3", "6.2", "6.3"]);
   assert.equal(lines.length, 6); // the four criteria, then the evaluation and the report, named by the evaluation id
-  assert.equal(compiled.stdout, rejouer("src/rgesn-audit.ts").stdout);
+  assert.equal(compiled.stdout, replayWith("src/rgesn-audit.ts").stdout);
 });
 
 test("the package ships the command, the entry of exports and its types, the two data files and package.json, and nothing of the repository's own", { timeout: 2 * CHILD_MS }, () => {

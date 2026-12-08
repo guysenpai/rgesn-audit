@@ -213,8 +213,8 @@ test("the requirements are evaluated with the given date and configuration, not 
   const verdict = (overrides = {}) => run(s, { checks: [byHost], ...overrides }).criteres[0]!.exigences[0]!.verdict;
   assert.deepEqual([verdict(), verdict({ configuration: { hotes_controles: ["autre.test"], canaris: 0 } })], ["conforme", "non_conforme"]);
 });
-test("the evaluation date is a real AAAA-MM-JJ date, given or taken from the context", () => {
-  const refusal = (value: string) => ({ message: `date_evaluation: expected a real date AAAA-MM-JJ, got ${JSON.stringify(value)}` });
+test("the evaluation date is a real YYYY-MM-DD date, given or taken from the context", () => {
+  const refusal = (value: string) => ({ message: `date_evaluation: expected a real date YYYY-MM-DD, got ${JSON.stringify(value)}` });
   const s = makeSet();
   for (const date of ["2026-02-30", "2026-12-2", "+020000-01", "2026-12-02T10:00:00.000Z"]) assert.throws(() => run(s, { date_evaluation: date }), refusal(date));
   assert.equal(run(s, { date_evaluation: "2028-02-29" }).entrees.date_evaluation, "2028-02-29");

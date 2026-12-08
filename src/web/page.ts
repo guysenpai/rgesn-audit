@@ -1,4 +1,4 @@
-// The page of `rgesn-audit ouvrir`: its HTML, its style and its script, as strings so that the build ships them without a copy step.
+// The page of `rgesn-audit web`: its HTML, its style and its script, as strings so that the build ships them without a copy step.
 // The Content-Security-Policy of the server forbids inline script and style: each lives in its own file.
 
 export const PAGE = `<!doctype html>
@@ -25,7 +25,7 @@ export const PAGE = `<!doctype html>
 <section id="resultat" aria-labelledby="titre-resultat" hidden>
 <h2 id="titre-resultat" tabindex="-1">Résultat de l'audit</h2>
 <p id="resume"></p>
-<p id="non-lieu" hidden>L'audit n'a pas eu lieu : aucune étape de la visite n'a pu être mesurée. Le terminal où tourne rgesn-audit ouvrir en donne la raison.</p>
+<p id="non-lieu" hidden>L'audit n'a pas eu lieu : aucune étape de la visite n'a pu être mesurée. Le terminal où tourne rgesn-audit web en donne la raison.</p>
 <table>
 <caption>Critères jugés</caption>
 <thead><tr><th scope="col">Critère</th><th scope="col">Intitulé</th><th scope="col">État</th></tr></thead>
@@ -97,8 +97,8 @@ const button = form.querySelector("button");
 const status = document.getElementById("etat");
 const heading = document.getElementById("titre-resultat");
 const RUNNING = "Audit en cours : la page est visitée trois fois, ce qui prend de quelques secondes à une minute.";
-const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit ouvrir tourne-t-il encore dans le terminal ?";
-const SLOW = "L'audit prend plus de temps que prévu ; il continue. Le terminal où tourne rgesn-audit ouvrir peut dire pourquoi.";
+const UNREACHABLE = "Le serveur ne répond pas : rgesn-audit web tourne-t-il encore dans le terminal ?";
+const SLOW = "L'audit prend plus de temps que prévu ; il continue. Le terminal où tourne rgesn-audit web peut dire pourquoi.";
 const BUSY = "Un audit est déjà en cours : la page vérifie toutes les deux secondes s'il est terminé.";
 const BUSY_OVER = "L'audit qui était en cours est terminé.";
 
@@ -204,7 +204,7 @@ form.addEventListener("submit", async (event) => {
   }
   clearTimeout(slow);
   button.disabled = false;
-  status.textContent = audit.a_eu_lieu === false ? "L'audit n'a pas eu lieu : le terminal où tourne rgesn-audit ouvrir en donne la raison." : "Audit terminé.";
+  status.textContent = audit.a_eu_lieu === false ? "L'audit n'a pas eu lieu : le terminal où tourne rgesn-audit web en donne la raison." : "Audit terminé.";
   show(audit);
   await listEarlier();
 });

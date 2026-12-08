@@ -1,4 +1,4 @@
-// `rgesn-audit auditer`: reads the description of an audit (a configuration file, or a single page), checks its declarations, collects the evidence set, then evaluates it as `rejouer` would.
+// `rgesn-audit audit`: reads the description of an audit (a configuration file, or a single page), checks its declarations, collects the evidence set, then evaluates it as `replay` would.
 import { collect } from "./collect/runner.ts";
 import { parseDeclarations } from "./declaration/yaml.ts";
 import type { EvidenceSet } from "./evidence/records.ts";

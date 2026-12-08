@@ -87,7 +87,7 @@ test("every error of the file is reported, answers first and then confirmations"
 test("every error of one entry is reported", () => {
   assert.deepEqual(parse(entry({ par: null, le: "hier", publication: null })).erreurs, [
     'reponses[0] (1.3/contact-publie): missing field "par"',
-    'reponses[0] (1.3/contact-publie): field "le": expected a real date AAAA-MM-JJ',
+    'reponses[0] (1.3/contact-publie): field "le": expected a real date YYYY-MM-DD',
     'reponses[0] (1.3/contact-publie): missing field "publication" (required to publish a conforme requirement)',
   ]);
 });

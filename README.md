@@ -29,7 +29,7 @@ Lancez ensuite les commandes `npx rgesn-audit …` dans votre projet, là où l'
 Dans votre projet, donnez l'adresse d'une page :
 
 ```bash
-npx rgesn-audit auditer --url https://votre-site.example
+npx rgesn-audit audit --url https://votre-site.example
 ```
 
 L'outil ouvre la page dans Chromium, puis affiche une ligne par critère jugé et trois chemins. Voici ce qu'il affiche sur la page d'accueil de l'application témoin, une petite application de démonstration livrée avec ce dépôt, qui a des défauts connus (voir « Développer l'outil ») :
@@ -62,14 +62,14 @@ Le premier chemin est le jeu de preuves : ce que l'outil a observé, gardé tel 
 Le même audit se lance depuis une page web, que l'outil sert sur votre machine. Dans votre projet :
 
 ```bash
-npx rgesn-audit ouvrir
+npx rgesn-audit web
 ```
 
 La commande affiche l'adresse de la page, `http://127.0.0.1:8730`, et l'ouvre dans votre navigateur. Tapez l'adresse de la page à auditer, puis « Auditer » : l'audit prend de quelques secondes à une minute. La page montre ensuite les hôtes audités, un tableau des critères jugés avec leur état, puis le rapport. En dessous, « Audits précédents » liste les audits du dossier de résultats ; un clic en rouvre un.
 
-Tout reste sur votre machine : la page n'est servie que sur `127.0.0.1`, et le serveur ne répond qu'à elle. Les résultats s'écrivent au même endroit qu'avec `auditer` (voir « Où vont les résultats »), les déclarations se lisent dans le fichier `ecoconception.yaml` du dossier où vous lancez la commande, comme avec `--url`, et la raison d'une étape qui échoue s'affiche dans le terminal. Ctrl-C arrête la commande.
+Tout reste sur votre machine : la page n'est servie que sur `127.0.0.1`, et le serveur ne répond qu'à elle. Les résultats s'écrivent au même endroit qu'avec `audit` (voir « Où vont les résultats »), les déclarations se lisent dans le fichier `ecoconception.yaml` du dossier où vous lancez la commande, comme avec `--url`, et la raison d'une étape qui échoue s'affiche dans le terminal. Ctrl-C arrête la commande.
 
-Les options : `--port <port>` choisit le port (8730 par défaut, 0 en prend un libre ; un port déjà pris est refusé), `--sortie <dossier>` le dossier des résultats, et `--sans-ouvrir` laisse le navigateur fermé, sur une machine distante par exemple : l'adresse reste affichée.
+Les options : `--port <port>` choisit le port (8730 par défaut, 0 en prend un libre ; un port déjà pris est refusé), `--out <dossier>` le dossier des résultats, et `--no-open` laisse le navigateur fermé, sur une machine distante par exemple : l'adresse reste affichée.
 
 ## Une visite plus longue
 
@@ -96,7 +96,7 @@ export default defineAudit({
 Puis, dans votre projet (sans option, la commande lit `rgesn-audit.config.mts` dans le dossier courant) :
 
 ```bash
-npx rgesn-audit auditer
+npx rgesn-audit audit
 ```
 
 L'extension `.mts` fait lire le fichier comme un module JavaScript (il utilise `import`), quel que soit votre projet. Le nom `rgesn-audit.config.ts` convient aussi, dans un projet dont le `package.json` contient `"type": "module"`.
@@ -144,14 +144,14 @@ Parfois l'outil propose un verdict sans pouvoir l'établir seul : par exemple qu
 Un jeu de preuves se réévalue sans navigateur ni site, à la date où il a été capturé. Donnez le chemin du jeu que l'audit a affiché :
 
 ```bash
-npx rgesn-audit rejouer --jeu .rgesn-audit/jeux/<id>
+npx rgesn-audit replay --set .rgesn-audit/jeux/<id>
 ```
 
-`--date AAAA-MM-JJ` réévalue à une autre date : une réponse déclarée peut avoir expiré entre-temps. Avec la même version de l'outil, un même jeu donne toujours la même évaluation.
+`--date YYYY-MM-DD` réévalue à une autre date : une réponse déclarée peut avoir expiré entre-temps. Avec la même version de l'outil, un même jeu donne toujours la même évaluation.
 
 ## Où vont les résultats
 
-Tout est écrit dans le dossier `.rgesn-audit/` du dossier où vous lancez la commande, ou dans celui que donne `--sortie <dossier>` :
+Tout est écrit dans le dossier `.rgesn-audit/` du dossier où vous lancez la commande, ou dans celui que donne `--out <dossier>` :
 
 - `jeux/<id>/` : le jeu de preuves, ce que l'outil a observé et ce que vous avez déclaré ;
 - `evaluations/<id>.json` : l'évaluation, les verdicts sous forme de données ;
@@ -159,7 +159,7 @@ Tout est écrit dans le dossier `.rgesn-audit/` du dossier où vous lancez la co
 
 La sortie standard ne donne que les résultats : les lignes des critères et les chemins. La sortie d'erreur donne une ligne par étape qui a échoué, et par serveur que l'outil n'a pas pu examiner.
 
-`auditer` rend 0 quand l'audit a eu lieu, c'est-à-dire quand au moins une étape d'un parcours critique a été mesurée, quels que soient les verdicts. Sinon (le site ne répond pas, par exemple), il écrit et affiche tout de même ce qu'il a, le dit sur la sortie d'erreur et rend 1. Avec `--url`, une page qui répond par une erreur (404, 500…) compte comme une page qui ne répond pas : la sortie d'erreur donne son code (`the page answered 404`), les critères mesurés lisent `erreur de collecte`, et la commande rend 1. Une erreur (un fichier de configuration faux, une option inconnue) rend 1 aussi, avec une ligne qui la décrit. `rejouer` rend 0, ou 1 sur une erreur.
+`audit` rend 0 quand l'audit a eu lieu, c'est-à-dire quand au moins une étape d'un parcours critique a été mesurée, quels que soient les verdicts. Sinon (le site ne répond pas, par exemple), il écrit et affiche tout de même ce qu'il a, le dit sur la sortie d'erreur et rend 1. Avec `--url`, une page qui répond par une erreur (404, 500…) compte comme une page qui ne répond pas : la sortie d'erreur donne son code (`the page answered 404`), les critères mesurés lisent `erreur de collecte`, et la commande rend 1. Une erreur (un fichier de configuration faux, une option inconnue) rend 1 aussi, avec une ligne qui la décrit. `replay` rend 0, ou 1 sur une erreur.
 
 ## Ce que l'outil ne voit pas
 
@@ -193,7 +193,7 @@ PORT=8790 npm run witness
 Ctrl-C l'arrête. Dans un second terminal :
 
 ```bash
-npm run rgesn-audit -- auditer --url http://127.0.0.1:8790
+npm run rgesn-audit -- audit --url http://127.0.0.1:8790
 ```
 
 Les tests et la vérification des types :
@@ -209,7 +209,7 @@ Les tests qui ont besoin du navigateur démarrent eux-mêmes l'application témo
 Le jeu de référence : `test/sets/witness` est un jeu de preuves capturé sur l'application témoin, et `test/sets/witness.evaluation.json` l'évaluation qu'il doit donner. À chaque `npm test`, `src/reference-set.test.ts` vérifie que l'outil la donne toujours, exactement ; si un changement voulu la modifie, le test dit quoi faire. Pour le rejouer à la main :
 
 ```bash
-npm run rgesn-audit -- rejouer --jeu test/sets/witness
+npm run rgesn-audit -- replay --set test/sets/witness
 ```
 
 Les décisions du projet :

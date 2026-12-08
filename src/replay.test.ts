@@ -108,13 +108,13 @@ test("the command prints one line per criterion and fails cleanly", async () => 
   const lines: string[] = [];
   const original = console.log;
   console.log = (line: string) => { lines.push(line); };
-  try { assert.equal(await main(["rejouer", "--jeu", jeu, "--sortie", sortie]), 0); } finally { console.log = original; }
+  try { assert.equal(await main(["replay", "--set", jeu, "--out", sortie]), 0); } finally { console.log = original; }
   assert.ok(lines.includes("6.3  non conforme (mesure)") && lines.includes("1.3  conforme (déclaration)"));
   const errors: string[] = [];
   const originalError = console.error;
   console.error = (line: string) => { errors.push(line); };
   try {
-    assert.equal(await main(["rejouer", "--jeu", join(sortie, "absent")]), 1);
+    assert.equal(await main(["replay", "--set", join(sortie, "absent")]), 1);
     assert.equal(await main(["inconnue"]), 1);
   } finally { console.error = originalError; }
   assert.equal(errors.length, 2);
@@ -175,7 +175,7 @@ test("the warnings of the set are returned, and the command prints them on the e
   const warnings = ['unknown evidence type "x.y": 2 records ignored', 'unknown evidence type "z.z": 1 record ignored'];
   const { fichiers, avertissements } = replay({ jeu, sortie });
   assert.deepEqual(avertissements, warnings);
-  const { code, out, err } = await run(["rejouer", "--jeu", jeu, "--sortie", sortie]);
+  const { code, out, err } = await run(["replay", "--set", jeu, "--out", sortie]);
   assert.equal(code, 0);
   assert.deepEqual(err, warnings); // final wave, C5: they were printed first on the output
   assert.deepEqual(out.slice(-2), [fichiers.evaluation, fichiers.rapport]);
@@ -184,18 +184,18 @@ test("the warnings of the set are returned, and the command prints them on the e
 test("the command prints the criteria that are split, in the labels of the report, then the two paths", async () => {
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
-  const { code, out, err } = await run(["rejouer", "--jeu", jeu, "--sortie", sortie]);
+  const { code, out, err } = await run(["replay", "--set", jeu, "--out", sortie]);
   const { fichiers } = replay({ jeu, sortie });
   assert.equal(code, 0);
   assert.deepEqual(err, []);
   assert.deepEqual(out, ["1.3  conforme (déclaration)", "3.3  non conforme (mesure)", "6.2  non conforme (mesure)", "6.3  non conforme (mesure)", fichiers.evaluation, fichiers.rapport]);
 });
-test("--sortie is .rgesn-audit by default", async () => {
+test("--out is .rgesn-audit by default", async () => {
   const jeu = writeSet(inTmp()).directory;
   const cwd = process.cwd();
   process.chdir(inTmp());
   try {
-    const { code, out } = await run(["rejouer", "--jeu", jeu]);
+    const { code, out } = await run(["replay", "--set", jeu]);
     assert.equal(code, 0);
     assert.deepEqual(readdirSync(".rgesn-audit").sort(), ["evaluations", "rapports"]);
     const [evaluation, rapport] = out.slice(-2);
@@ -209,15 +209,15 @@ test("a failure prints one line with one console.error call, shows no stack, and
   const file = join(inTmp(), "fichier");
   writeFileSync(file, "");
   const cases: [string, string[], RegExp][] = [
-    ["a refused set", ["rejouer", "--jeu", join(sortie, "absent")], /set not closed: no index\.json in .*absent$/],
-    ["a date that is not real", ["rejouer", "--jeu", jeu, "--date", "2026-02-30"], /2026-02-30/],
-    ["no --jeu", ["rejouer"], /--jeu/],
-    ["--jeu without a value", ["rejouer", "--jeu"], /--jeu/],
-    ["an unknown option", ["rejouer", "--jeu", jeu, "--inconnue"], /--inconnue/],
-    ["a positional argument", ["rejouer", jeu], /positional|argument/i],
+    ["a refused set", ["replay", "--set", join(sortie, "absent")], /set not closed: no index\.json in .*absent$/],
+    ["a date that is not real", ["replay", "--set", jeu, "--date", "2026-02-30"], /2026-02-30/],
+    ["no --set", ["replay"], /--set/],
+    ["--set without a value", ["replay", "--set"], /--set/],
+    ["an unknown option", ["replay", "--set", jeu, "--inconnue"], /--inconnue/],
+    ["a positional argument", ["replay", jeu], /positional|argument/i],
     ["an unknown command", ["inconnue"], /inconnue/],
-    ["no command", [], /rejouer/],
-    ["an output directory that cannot be made, whose message has two lines", ["rejouer", "--jeu", jeu, "--sortie", join(file, "a\nb")], /ENOTDIR/],
+    ["no command", [], /replay/],
+    ["an output directory that cannot be made, whose message has two lines", ["replay", "--set", jeu, "--out", join(file, "a\nb")], /ENOTDIR/],
   ];
   for (const [name, argv, message] of cases) {
     const { code, out, err } = await run(argv);
@@ -231,23 +231,23 @@ test("a failure prints one line with one console.error call, shows no stack, and
 test("a date given with --date and refused is named --date, with the value written", async () => {
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
-  assert.deepEqual(await run(["rejouer", "--jeu", jeu, "--sortie", sortie, "--date", "2026-02-30"]),
-    { code: 1, out: [], err: ['--date: expected a real date AAAA-MM-JJ, got "2026-02-30"'] });
+  assert.deepEqual(await run(["replay", "--set", jeu, "--out", sortie, "--date", "2026-02-30"]),
+    { code: 1, out: [], err: ['--date: expected a real date YYYY-MM-DD, got "2026-02-30"'] });
 });
 test("a date that is not real writes nothing", async () => {
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
-  assert.equal((await run(["rejouer", "--jeu", jeu, "--sortie", sortie, "--date", "2026-02-30"])).code, 1);
+  assert.equal((await run(["replay", "--set", jeu, "--out", sortie, "--date", "2026-02-30"])).code, 1);
   assert.deepEqual(readdirSync(sortie), ["jeux"]);
 });
 test("run as the entry point, the command exits with the code of main; imported, it runs nothing", () => {
   const cli = fileURLToPath(new URL("./rgesn-audit.ts", import.meta.url)); // the entry file (final wave, C6)
   const sortie = inTmp();
   const jeu = writeSet(sortie).directory;
-  const done = spawnSync(process.execPath, [cli, "rejouer", "--jeu", jeu, "--sortie", sortie], { encoding: "utf8" });
+  const done = spawnSync(process.execPath, [cli, "replay", "--set", jeu, "--out", sortie], { encoding: "utf8" });
   assert.deepEqual([done.status, done.stderr], [0, ""]);
   assert.equal(done.stdout.trimEnd().split("\n").length, 6);
-  const failed = spawnSync(process.execPath, [cli, "rejouer"], { encoding: "utf8" });
+  const failed = spawnSync(process.execPath, [cli, "replay"], { encoding: "utf8" });
   assert.deepEqual([failed.status, failed.stdout], [1, ""]);
   assert.equal(failed.stderr.trimEnd().split("\n").length, 1);
 });
@@ -260,7 +260,7 @@ test("an output directory that is the set or inside it is refused before anythin
   const outputs = [jeu, `${jeu}/`, join(jeu, "sortie"), join(jeu, "..", basename(jeu), "sortie"), join(jeu, "a", "b")];
   for (const output of outputs) {
     assert.throws(() => replay({ jeu, sortie: output }), /output directory may not be inside the evidence set/, output);
-    const { code, out, err } = await run(["rejouer", "--jeu", jeu, "--sortie", output]);
+    const { code, out, err } = await run(["replay", "--set", jeu, "--out", output]);
     assert.deepEqual([code, out, err.length], [1, [], 1], output);
     assert.match(err[0]!, /output directory may not be inside the evidence set/, output);
     assert.deepEqual(readdirSync(jeu, { recursive: true }).sort(), before, output);

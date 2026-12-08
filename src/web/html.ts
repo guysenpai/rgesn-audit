@@ -1,4 +1,4 @@
-// The Markdown report as HTML, for the page of `rgesn-audit ouvrir`.
+// The Markdown report as HTML, for the page of `rgesn-audit web`.
 // shortcut: this turns into HTML only what renderReport writes (headings of levels 1 to 4, paragraphs, bullets with one level of sub-bullets,
 // quotes holding paragraphs and bullets, the table of measures, fenced code, code spans, bold); it is no general Markdown converter. When another
 // consumer needs a second format of the report, build the report in src/report/ as a tree with two writers, Markdown and HTML.

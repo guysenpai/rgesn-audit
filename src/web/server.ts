@@ -1,4 +1,4 @@
-// The server of `rgesn-audit ouvrir`: the page, and the audits it asks for, on 127.0.0.1 only. It runs an audit on request,
+// The server of `rgesn-audit web`: the page, and the audits it asks for, on 127.0.0.1 only. It runs an audit on request,
 // so it answers only its own page: the Host, the Origin and the content type of a request are checked before anything else.
 import { ok } from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -124,7 +124,7 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
     if (running) return refuse(response, 409, "Un audit est déjà en cours : attendez qu'il se termine.");
     running = true;
     try {
-      // A failed step says why on the console, as auditer does; the answer says only whether the audit took place.
+      // A failed step says why on the console, as audit does; the answer says only whether the audit took place.
       const { evaluation } = await audit({ url, sortie });
       answer(response, auditOf(hexOf(evaluation.id)));
     } finally {
@@ -134,7 +134,7 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const host = request.headers.host ?? "";
-    if (!hosts.includes(host)) return refuse(response, 403, "Ce serveur ne répond qu'à l'adresse que rgesn-audit ouvrir a affichée.");
+    if (!hosts.includes(host)) return refuse(response, 403, "Ce serveur ne répond qu'à l'adresse que rgesn-audit web a affichée.");
     const { origin } = request.headers;
     if (origin !== undefined && origin !== `http://${host}`) return refuse(response, 403, "Ce serveur ne répond qu'à sa propre page.");
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -154,7 +154,7 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
   const server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : String(error));
-      if (!response.headersSent) refuse(response, 500, "La demande a échoué : le terminal où tourne rgesn-audit ouvrir en donne la raison.");
+      if (!response.headersSent) refuse(response, 500, "La demande a échoué : le terminal où tourne rgesn-audit web en donne la raison.");
     });
   });
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));

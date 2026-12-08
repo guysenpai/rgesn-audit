@@ -52,7 +52,7 @@ test("a faulty ecoconception.yaml stops the audit before the browser starts", as
   assert.ok(!existsSync(sortie));
 });
 test("the command fails in one line on a missing config", async () => {
-  const { code, err } = await run(["auditer", "--config", join(tmpdir(), "absent.config.ts")]);
+  const { code, err } = await run(["audit", "--config", join(tmpdir(), "absent.config.ts")]);
   assert.deepEqual([code, err.length], [1, 1]);
 });
 
@@ -100,7 +100,7 @@ export default defineAudit({ url, delais: { etape_ms: 500, calme_ms: 1500, plafo
   });
   test("the command prints the criteria and the set", async () => {
     const { config, sortie } = project(witness.url);
-    const { code, out: lines } = await run(["auditer", "--config", config, "--sortie", sortie]);
+    const { code, out: lines } = await run(["audit", "--config", config, "--out", sortie]);
     assert.equal(code, 0);
     assert.ok(lines.includes("6.2  non conforme (mesure)") && lines.includes("1.3  conforme (déclaration)"));
     assert.ok(lines.some((line) => line.includes(join(sortie, "jeux"))));
@@ -112,26 +112,26 @@ export default defineAudit({ url, delais: { etape_ms: 500, calme_ms: 1500, plafo
 test("no command, an unknown command and an unknown option or argument print one line that names the three commands", async () => {
   const cases: [string[], RegExp][] = [
     [[], /^no command/], [["inconnue"], /inconnue/],
-    [["auditer", "--inconnue"], /--inconnue/], [["rejouer", "--jeu", "x", "--inconnue"], /--inconnue/], [["auditer", "x"], /positional|argument/i],
-    [["ouvrir", "--inconnue"], /--inconnue/], [["ouvrir", "x"], /positional|argument/i],
+    [["audit", "--inconnue"], /--inconnue/], [["replay", "--set", "x", "--inconnue"], /--inconnue/], [["audit", "x"], /positional|argument/i],
+    [["web", "--inconnue"], /--inconnue/], [["web", "x"], /positional|argument/i],
   ];
   for (const [argv, message] of cases) {
     const { code, out, err } = await run(argv);
     assert.deepEqual([code, out, err.length], [1, [], 1], argv.join(" "));
     assert.match(err[0]!, message);
-    assert.ok(!err[0]!.includes("\n") && ["auditer", "rejouer", "ouvrir"].every((name) => err[0]!.includes(`rgesn-audit ${name}`)), err[0]);
-    assert.ok(err[0]!.includes("--url <adresse>"), err[0]); // the usage of auditer shows the option
+    assert.ok(!err[0]!.includes("\n") && ["audit", "replay", "web"].every((name) => err[0]!.includes(`rgesn-audit ${name}`)), err[0]);
+    assert.ok(err[0]!.includes("--url <address>"), err[0]); // the usage of audit shows the option
   }
 });
-test("ouvrir refuses a port that is not an integer from 0 to 65535, in one line, before it listens", async () => {
+test("web refuses a port that is not an integer from 0 to 65535, in one line, before it listens", async () => {
   for (const port of ["abc", "65536", "-1", "1.5", "", "0x10"]) {
-    assert.deepEqual(await run(["ouvrir", "--sans-ouvrir", `--port=${port}`]),
+    assert.deepEqual(await run(["web", "--no-open", `--port=${port}`]),
       { code: 1, out: [], err: [`--port: expected an integer from 0 to 65535, got ${JSON.stringify(port)}`] }, port);
   }
 });
 test("--help and -h print the usage of the three commands on the output; --version prints the version of the package; all return 0", async () => {
-  const usage = ["rgesn-audit auditer [--config <fichier> | --url <adresse>] [--sortie <dossier>]", "rgesn-audit rejouer --jeu <dossier> [--date AAAA-MM-JJ] [--sortie <dossier>]",
-    "rgesn-audit ouvrir [--port <port>] [--sortie <dossier>] [--sans-ouvrir]"];
+  const usage = ["rgesn-audit audit [--config <file> | --url <address>] [--out <dir>]", "rgesn-audit replay --set <dir> [--date YYYY-MM-DD] [--out <dir>]",
+    "rgesn-audit web [--port <port>] [--out <dir>] [--no-open]"];
   for (const flag of ["--help", "-h"]) assert.deepEqual(await run([flag]), { code: 0, out: usage, err: [] }, flag);
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.deepEqual(await run(["--version"]), { code: 0, out: [version], err: [] });
@@ -145,7 +145,7 @@ describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 
 
   test("without a file: one critical journey visite with one step page, the host of the address controlled, no declaration", async () => {
     const directory = temporary();
-    const { code, out } = await runIn(directory, ["auditer", "--url", witness.url]);
+    const { code, out } = await runIn(directory, ["audit", "--url", witness.url]);
     assert.equal(code, 0);
     assert.deepEqual(out.slice(0, 4), ["1.3  non évalué", "3.3  non conforme (mesure)", "6.2  non évalué", "6.3  conforme (mesure)"]);
     assert.equal(out.length, 7); // then the set, the evaluation and the report
@@ -158,14 +158,14 @@ describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 
   test("with ecoconception.yaml in the current directory, the declared answers are taken", async () => {
     const directory = temporary();
     writeFileSync(join(directory, "ecoconception.yaml"), WITNESS_YAML);
-    const { code, out } = await runIn(directory, ["auditer", "--url", witness.url]);
+    const { code, out } = await runIn(directory, ["audit", "--url", witness.url]);
     assert.equal(code, 0);
     assert.ok(out.includes("1.3  conforme (déclaration)"), out.join("\n"));
     assert.ok(declared(join(directory, out[4]!)) > 0);
   });
   test("a page that answers with an error status fails its step: the audit did not take place, as for a site that does not answer", async () => {
     const directory = temporary();
-    const { code, out, err } = await runIn(directory, ["auditer", "--url", `${witness.url}/inconnu`]);
+    const { code, out, err } = await runIn(directory, ["audit", "--url", `${witness.url}/inconnu`]);
     assert.equal(code, 1);
     assert.ok(err.includes("step visite/page (chromium-froid, iteration 1) failed: the page answered 404"), err.join("\n"));
     assert.equal(err.at(-1), "no critical step could be measured: the audit did not take place");
@@ -177,16 +177,16 @@ describe("auditing one page with --url", { skip: SKIP_BROWSER, timeout: 300_000 
 });
 test("--url with --config is refused in one line that names both, and nothing is written", async () => {
   const { config, sortie } = project("http://127.0.0.1:1");
-  const { code, out, err } = await run(["auditer", "--url", "http://127.0.0.1:1", "--config", config, "--sortie", sortie]);
+  const { code, out, err } = await run(["audit", "--url", "http://127.0.0.1:1", "--config", config, "--out", sortie]);
   assert.deepEqual({ code, out, err }, { code: 1, out: [], err: ["--url and --config cannot be given together: --url audits one page without a configuration file"] });
   assert.ok(!existsSync(sortie));
 });
 test("an address --url refuses is named by its option, with an example, before the browser starts; a file keeps its own message", async () => {
   for (const url of ["/accueil", "ftp://127.0.0.1/", "localhost:58278"]) {
     const { config, sortie } = project(url);
-    assert.deepEqual(await run(["auditer", "--url", url, "--sortie", sortie]),
+    assert.deepEqual(await run(["audit", "--url", url, "--out", sortie]),
       { code: 1, out: [], err: ["--url: expected an absolute http or https address, for instance https://votre-site.example"] }, url);
-    assert.deepEqual((await run(["auditer", "--config", config, "--sortie", sortie])).err, [`${config}: url: expected an absolute http or https URL`], url);
+    assert.deepEqual((await run(["audit", "--config", config, "--out", sortie])).err, [`${config}: url: expected an absolute http or https URL`], url);
     assert.ok(!existsSync(sortie), url); // the set is opened only once the browser is found
   }
 });
@@ -194,37 +194,37 @@ describe("without --url or --config, the configuration file of the current direc
   // A description whose url is refused: the line names the file that was read, and no browser is needed.
   const REFUSED = 'export default { url: "/accueil" };\n';
   const URL_REFUSED = "url: expected an absolute http or https URL";
-  /** Runs `auditer` in a directory holding these files, package.json as `npm init -y` writes it unless one is given; nothing may be written. */
-  async function auditerIn(files: Record<string, string>) {
+  /** Runs `audit` in a directory holding these files, package.json as `npm init -y` writes it unless one is given; nothing may be written. */
+  async function auditIn(files: Record<string, string>) {
     const directory = temporary();
     for (const [name, text] of Object.entries({ "package.json": '{ "type": "commonjs" }\n', ...files })) writeFileSync(join(directory, name), text);
-    const result = await runIn(directory, ["auditer"]);
+    const result = await runIn(directory, ["audit"]);
     assert.ok(!existsSync(join(directory, ".rgesn-audit")));
     return result;
   }
 
   test("rgesn-audit.config.mts is read, as a module even in a CommonJS project", async () => {
-    assert.deepEqual(await auditerIn({ "rgesn-audit.config.mts": REFUSED }), { code: 1, out: [], err: [`rgesn-audit.config.mts: ${URL_REFUSED}`] });
+    assert.deepEqual(await auditIn({ "rgesn-audit.config.mts": REFUSED }), { code: 1, out: [], err: [`rgesn-audit.config.mts: ${URL_REFUSED}`] });
   });
   test("rgesn-audit.config.ts is read when it is the only one", async () => {
-    assert.deepEqual(await auditerIn({ "package.json": '{ "type": "module" }\n', "rgesn-audit.config.ts": REFUSED }),
+    assert.deepEqual(await auditIn({ "package.json": '{ "type": "module" }\n', "rgesn-audit.config.ts": REFUSED }),
       { code: 1, out: [], err: [`rgesn-audit.config.ts: ${URL_REFUSED}`] });
   });
   test("rgesn-audit.config.ts read as CommonJS: the line says what to do", async () => {
     const hint = 'rename it rgesn-audit.config.mts, or put "type": "module" in the package.json of the project';
     const cases: [string, string][] = [[REFUSED, "Unexpected token 'export'"], [`import { defineAudit } from "rgesn-audit";\n${REFUSED}`, "Cannot use import statement outside a module"]];
     for (const [text, message] of cases) {
-      const { code, out, err } = await auditerIn({ "rgesn-audit.config.ts": text }); // Node's own warning comes first
+      const { code, out, err } = await auditIn({ "rgesn-audit.config.ts": text }); // Node's own warning comes first
       assert.deepEqual([code, out, err.at(-1)], [1, [], `rgesn-audit.config.ts: ${message}: ${hint}`], message);
     }
   });
   test("both are refused in one line that names both", async () => {
-    assert.deepEqual(await auditerIn({ "rgesn-audit.config.mts": REFUSED, "rgesn-audit.config.ts": REFUSED }),
+    assert.deepEqual(await auditIn({ "rgesn-audit.config.mts": REFUSED, "rgesn-audit.config.ts": REFUSED }),
       { code: 1, out: [], err: ["rgesn-audit.config.mts and rgesn-audit.config.ts are both in the current directory: keep one, or name the one to read with --config"] });
   });
   test("with neither, the line names rgesn-audit.config.mts as the file to write, and --url", async () => {
-    assert.deepEqual(await auditerIn({}),
-      { code: 1, out: [], err: ["no rgesn-audit.config.mts in the current directory: write one, or audit a single page without a file with --url <adresse>"] });
+    assert.deepEqual(await auditIn({}),
+      { code: 1, out: [], err: ["no rgesn-audit.config.mts in the current directory: write one, or audit a single page without a file with --url <address>"] });
   });
 });
 test("audit takes a configuration file or an address, never both", () => {
@@ -238,7 +238,7 @@ test("each fault of the declarations is one line of the error, and the command p
   const { erreurs } = parseDeclarations(yaml, loadMapping());
   assert.ok(erreurs.length > 1);
   await assert.rejects(audit({ config, sortie }), (error: Error) => { assert.deepEqual(error.message.split("\n"), erreurs); return true; });
-  const { code, err } = await run(["auditer", "--config", config, "--sortie", sortie]);
+  const { code, err } = await run(["audit", "--config", config, "--out", sortie]);
   assert.deepEqual([code, err], [1, [erreurs.join(" ; ")]]);
   assert.ok(!existsSync(sortie));
 });
@@ -250,15 +250,15 @@ describe("the defaults of the command", { skip: SKIP_BROWSER, timeout: 300_000 }
     const cwd = process.cwd();
     process.chdir(dirname(config));
     try {
-      const { code, out, err } = await run(["auditer"]);
+      const { code, out, err } = await run(["audit"]);
       assert.deepEqual([code, err.at(-1)], [1, "no critical step could be measured: the audit did not take place"]);
       const [jeu, ...others] = readdirSync(join(".rgesn-audit", "jeux"));
       assert.deepEqual(others, []);
       const set = join(".rgesn-audit", "jeux", jeu!);
-      // What rejouer prints, plus the set, just before the two files.
-      const replayed = await run(["rejouer", "--jeu", set]);
+      // What replay prints, plus the set, just before the two files.
+      const replayed = await run(["replay", "--set", set]);
       assert.deepEqual(out, [...replayed.out.slice(0, -2), set, ...replayed.out.slice(-2)]);
-      assert.equal(replayed.code, 0); // rejouer evaluates a set, whatever was measured in it
+      assert.equal(replayed.code, 0); // replay evaluates a set, whatever was measured in it
       const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
       assert.deepEqual(readSet(set).jeu.contextes.map((context) => context.outil), [version]);
       assert.equal(readSet(set).jeu.preuves.filter((preuve) => preuve.type.startsWith("declaration.")).length, 0);

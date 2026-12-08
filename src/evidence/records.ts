@@ -8,14 +8,14 @@ export const WARM_PROFILE = "chromium-chaud";
 /** What a journey, a step, a profile or a collector may be called: it reaches the disk through no field class. */
 export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** How a date is written: AAAA-MM-JJ. Dates of that form compare as strings. */
+/** How a date is written: YYYY-MM-DD. Dates of that form compare as strings. */
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * A real calendar date written AAAA-MM-JJ. Date.parse rolls 2026-02-30 over to March, so the date has to come back as it went in;
+ * A real calendar date written YYYY-MM-DD. Date.parse rolls 2026-02-30 over to March, so the date has to come back as it went in;
  * the shape is checked too, since an expanded year such as +020000-01 also comes back unchanged.
  */
-export const REAL_DATE_HINT = "expected a real date AAAA-MM-JJ";
+export const REAL_DATE_HINT = "expected a real date YYYY-MM-DD";
 export const isRealDate = (value: string) => {
   const time = Date.parse(value);
   return DATE.test(value) && !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
