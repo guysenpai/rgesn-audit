@@ -8,7 +8,9 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 import { startWitness } from "../../witness/server.ts";
+import { hexOf } from "../evidence/canonical.ts";
 import { loadReferential } from "../referential/load.ts";
+import { replay } from "../replay.ts";
 import { SKIP_BROWSER } from "../testing/browser.ts";
 import { startWeb } from "./server.ts";
 
@@ -117,6 +119,21 @@ describe("the server, without a browser", () => {
     assert.equal(error.mock.callCount(), 2);
     assert.match(String(error.mock.calls[0]!.arguments[0]), /1\.3\/inconnue/);
     assert.ok(!existsSync(sortie));
+  });
+  test("a stored audit that cannot be read is left out of the list with one console line that names its file; the others are listed", async (t) => {
+    const stored = join(temporary(), ".rgesn-audit");
+    const { evaluation } = replay({ jeu: "test/sets/witness", sortie: stored }); // a real audit, without a browser
+    const broken = join(stored, "evaluations", `${"b".repeat(64)}.json`);
+    writeFileSync(broken, "pas du json");
+    const error = t.mock.method(console, "error", () => {});
+    const other = await startWeb({ sortie: stored, port: 0 });
+    try {
+      const list = await send(other.url, "/audits");
+      assert.equal(list.status, 200);
+      assert.deepEqual(JSON.parse(list.body).map(({ id }: { id: string }) => id), [hexOf(evaluation.id)]);
+    } finally { await other.close(); }
+    assert.equal(error.mock.callCount(), 1);
+    assert.ok(String(error.mock.calls[0]!.arguments[0]).includes(broken), String(error.mock.calls[0]!.arguments[0]));
   });
   test("with nothing audited yet, the list of audits is empty", async () => {
     const list = await send(web.url, "/audits");

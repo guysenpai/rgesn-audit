@@ -80,11 +80,18 @@ export async function startWeb({ sortie, port }: { sortie: string; port: number 
   }
   const auditOf = (id: string) => ({ ...summaryOf(id), html: reportHtml(readFileSync(join(sortie, "rapports", `${id}.md`), "utf8")) });
 
-  // The most recently written evaluation first.
+  // The most recently written evaluation first. Each is read on its own: one that cannot be read is left out, and the console names its file.
   function list(): Summary[] {
     if (!existsSync(evaluations)) return [];
     return readdirSync(evaluations).filter((name) => /^[0-9a-f]{64}\.json$/.test(name)).map((name) => ({ id: name.slice(0, 64), time: statSync(join(evaluations, name)).mtimeMs }))
-      .sort((a, b) => b.time - a.time || compareText(a.id, b.id)).map(({ id }) => summaryOf(id));
+      .sort((a, b) => b.time - a.time || compareText(a.id, b.id)).flatMap(({ id }) => {
+        try {
+          return [summaryOf(id)];
+        } catch (error) {
+          console.error(`${join(evaluations, `${id}.json`)} left out of the list: ${error instanceof Error ? error.message : String(error)}`);
+          return [];
+        }
+      });
   }
 
   async function run(request: IncomingMessage, response: ServerResponse): Promise<void> {
