@@ -16,6 +16,7 @@ import { reportHtml } from "./html.ts";
 const referentiel = loadReferential(), mapping = loadMapping();
 const A = { parcours: "p", etape: "a" }, B = { parcours: "p", etape: "b" }, C = { parcours: "q", etape: "c" };
 const HOSTILE = "<script>alert(1)</script><img src=x onerror=alert(1)>";
+const HOSTILE_JUSTIFICATION = "<script>alert(2)</script><img src=y onerror=alert(2)>";
 
 /** A report with ignored requests, a failed relevé, a requirement waiting for a confirmation, and hostile text in a declaration and in a request path. */
 function handMadeReport(): string {
@@ -30,8 +31,8 @@ function handMadeReport(): string {
   }
   s.requete(A, { url: 'http://app.test/"><svg onload=alert(1)>' });
   s.requete(A, { url: "http://app.test/a`b" });
-  s.declaration("declaration.reponse", { exigence: "1.3/referent-identifie", justification: HOSTILE }, "2999-01-01");
-  s.declaration("declaration.reponse", { exigence: "1.3/contact-publie", justification: HOSTILE, publication: HOSTILE }, "2999-01-01");
+  s.declaration("declaration.reponse", { exigence: "1.3/referent-identifie", justification: HOSTILE_JUSTIFICATION }, "2999-01-01");
+  s.declaration("declaration.reponse", { exigence: "1.3/contact-publie", justification: HOSTILE_JUSTIFICATION, publication: HOSTILE }, "2999-01-01");
   const jeu = s.build();
   return renderReport(evaluate({ jeu, referentiel, mapping, checks: CHECKS, outil: "0.1.0" }), jeu, referentiel, mapping);
 }
@@ -88,6 +89,8 @@ test("a report built with the test helpers: ignored requests, a failed relevé, 
   // The entry to paste is a block of code; the fiche is a quote with its paragraph and its bullets.
   assert.match(html, /<h5>3\.3\/ipv6 : à confirmer \(proposé : conforme\)<\/h5>[^]*?<pre><code> {2}- exigence: &quot;3\.3\/ipv6&quot;\n {4}decision: conforme\n/);
   assert.match(html, /<p>Mise en œuvre, fiche 3\.3 :<\/p>\n<blockquote><p>Vérifier [^<]*<\/p>\n<ul><li>Vérifier que le service est accessible en IPv6/);
+  // renderReport never prints a declaration's justification; its publication comes out escaped.
+  assert.ok(!markdown.includes("alert(2)") && !html.includes("alert(2)"));
   assert.ok(html.includes("<p>À publier dans la déclaration : &lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;</p>"), html);
   assert.ok(html.includes("<strong>Remédiation.</strong> Servir ces ressources en HTTPS."));
 });
