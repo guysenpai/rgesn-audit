@@ -272,6 +272,20 @@ describe("the page, driven in Chromium", { skip: SKIP_BROWSER, timeout: 300_000 
     } finally { await page.close(); }
   });
 
+  test("the field is described by a hint under its label: the address starts with https:// or http://", async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(web.url);
+      const [order, description] = await page.evaluate(() => {
+        const field = document.getElementById("adresse")!;
+        const hints = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+        return [hints.map((hint) => hint?.previousElementSibling?.tagName === "LABEL" && hint.nextElementSibling === field), hints.map((hint) => hint?.textContent).join(" ")];
+      });
+      assert.deepEqual(order, [true]);
+      assert.match(description as string, /commence par https:\/\/ ou http:\/\//);
+    } finally { await page.close(); }
+  });
+
   test("at phone width, a link under the form jumps to the list, whose entries are at least 44 px tall", async () => {
     const stored = join(temporary(), ".rgesn-audit");
     replay({ jeu: "test/sets/witness", sortie: stored }); // a stored audit, without a browser

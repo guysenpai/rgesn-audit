@@ -16,7 +16,8 @@ export const PAGE = `<!doctype html>
 <p>rgesn-audit vérifie une page web au regard du RGESN 2024, le référentiel général d'écoconception de services numériques : il l'ouvre dans Chromium, observe ce qu'elle charge et en tire un verdict par critère. Il juge aujourd'hui 4 critères sur 78.</p>
 <form id="formulaire">
 <label for="adresse">Adresse de la page</label>
-<input id="adresse" name="url" type="url" required autocomplete="url" placeholder="https://votre-site.example">
+<p id="aide-adresse">L'adresse commence par https:// ou http://, par exemple https://votre-site.example.</p>
+<input id="adresse" aria-describedby="aide-adresse" name="url" type="url" required autocomplete="url" placeholder="https://votre-site.example">
 <button type="submit">Auditer</button>
 </form>
 <p><a href="#titre-precedents">Aller aux audits précédents</a></p>
@@ -61,6 +62,7 @@ h5 { font-size: 1rem; }
 h2, h3, h4, h5 { line-height: 1.3; overflow-wrap: anywhere; }
 form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 .5rem; }
 label { flex-basis: 100%; font-weight: 600; }
+#aide-adresse { flex-basis: 100%; margin: -.4rem 0 0; color: var(--discret); font-size: .9rem; }
 input { flex: 1 1 14rem; min-width: 0; padding: .55rem .7rem; font: inherit; color: inherit; background: var(--fond); border: 1px solid var(--discret); border-radius: 6px; }
 button { padding: .55rem 1.1rem; font: inherit; color: var(--fond); background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }
 button:disabled { opacity: .6; cursor: progress; }
